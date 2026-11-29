@@ -42,7 +42,9 @@ val copyDocsAssets = tasks.register<Copy>("copyDocsAssets") {
 android {
     namespace = "com.benton.izukijs"
     compileSdk {
-        version = release(37)
+        // Compose 1.13（BOM 2026.11.01）的 AAR 元数据要求 minCompileSdk 37.1，
+        // 只写 release(37) 会在 checkDebugAarMetadata 阶段失败。
+        version = release(37) { minorApiLevel = 1 }
     }
     ndkVersion = "27.1.12297006"
 

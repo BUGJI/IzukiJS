@@ -172,7 +172,7 @@ trusted source.
 
 - Android 9 (API 28) or above
 - Build: JDK 17 (required by Gradle; source compatibility level is Java 11), Android SDK
-  (`compileSdk 37`), Android NDK `27.1.12297006` and CMake `3.22.1` (for the JNI shim that
+  (`compileSdk 37.1`), Android NDK `27.1.12297006` and CMake `3.22.1` (for the JNI shim that
   exposes QuickJS interrupt callbacks)
 
 #### Build
