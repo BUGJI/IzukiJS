@@ -102,7 +102,7 @@ CI 发布不会回退：`release.yml` 在缺少 `KEYSTORE_BASE64` 时直接失�
 
 ### `android.yml`（push / PR）
 
-1. JDK 17 + Android SDK platform-tools + `platforms;android-37`
+1. JDK 17 + Android SDK platform-tools + `platforms;android-37.1`
 2. NDK `27.1.12297006`、CMake `3.22.1`
 3. `python3 scripts/check_versions.py`
 4. `./gradlew testDebugUnitTest`
@@ -152,8 +152,9 @@ CI 发布不会回退：`release.yml` 在缺少 `KEYSTORE_BASE64` 时直接失�
 - **NDK / CMake**：仅 `app/src/main/cpp` 使用；升级 NDK 时验证 QuickJS 中断垫片的
   ABI 与 16 KB 页兼容参数 `ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON`。
 - **OpenCV / ONNX Runtime / MLKit**：体积较大；`abiFilters` 与 `splits` 必须一致。
-- **compileSdk 37**：CI 中 `sdkmanager --install "platforms;android-37"` 允许失败，
-  由 AGP 兜底；本地缺少平台时先安装。
+- **compileSdk 37.1**：Compose 1.13（BOM 2026.11.01 起）的 AAR 元数据要求
+  `minCompileMinorSdk=1`，CI 与本地都必须安装 `platforms;android-37.1`；只装 37.0
+  会在 `checkDebugAarMetadata` 失败。
 
 ## 发布流程
 
@@ -186,7 +187,7 @@ CI 发布不会回退：`release.yml` 在缺少 `KEYSTORE_BASE64` 时直接失�
 | Release 说明为空 | CHANGELOG 缺少 `## [版本]` 小节，或 tag 与版本号不一致 |
 | JitPack 依赖失败 | 重试；确认 `settings.gradle.kts` 的 JitPack 白名单包含该 group |
 | NDK / CMake 缺失 | 安装 `ndk;27.1.12297006` 与 `cmake;3.22.1` |
-| `compileSdk 37` 找不到 | 安装 `platforms;android-37`，或让 AGP 使用已安装的更高平台 |
+| `compileSdk 37.1` 找不到 | 安装 `platforms;android-37.1`；Compose 1.13 起不再接受 37.0 |
 | 老客户端收不到更新 | 确认 `app-<abi>-release.apk` 别名仍在上传；该兼容逻辑计划在老版本退场后移除 |
 
 ## 安全

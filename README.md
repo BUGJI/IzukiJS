@@ -147,7 +147,7 @@ Izuki JS 是一个面向个人设备自动化与无障碍场景的实验性运�
 #### 环境要求
 
 - Android 9（API 28）及以上
-- 构建：JDK 17（运行 Gradle 所需；源码兼容级别为 Java 11）、Android SDK（`compileSdk 37`）、
+- 构建：JDK 17（运行 Gradle 所需；源码兼容级别为 Java 11）、Android SDK（`compileSdk 37.1`）、
   Android NDK `27.1.12297006`、CMake `3.22.1`（用于 QuickJS 中断回调的 JNI 垫片）
 
 #### 构建
