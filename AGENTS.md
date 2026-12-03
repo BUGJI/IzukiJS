@@ -9,6 +9,7 @@
 - 包根：`app/src/main/java/com/benton/izukijs/`。
 - 脚本门面：`app/src/main/assets/runtime/prelude.js`。
 - JNI 中断垫片：`app/src/main/cpp/`。
+- 远程控制器参考实现：`server/`（Node 22 + TypeScript，不参与 Android 构建）。
 - 文档入口：`docs/README.md`；开发文档全部为简体中文。
 - 构建产物、`.gradle`、`.idea`、`build/` 等已在 `.gitignore`，不要提交。
 
@@ -24,6 +25,17 @@ python3 scripts/check_docs.py
 
 Windows 用 `gradlew.bat`。没有单独的 format 命令；遵循 `.editorconfig` 与
 `kotlin.code.style=official`。
+
+服务端参考实现（Node 22+）：
+
+```bash
+cd server
+npm ci
+npm test
+npm run build
+```
+
+Windows 下同样使用 `npm`；`server/data`、`node_modules`、`dist` 不提交。
 
 ## 修改前先定位
 
@@ -115,5 +127,6 @@ python3 scripts/check_docs.py
 - [docs/TOOLS.md](docs/TOOLS.md)：界面、权限、工具
 - [docs/MCP.md](docs/MCP.md)：MCP 服务
 - [docs/REMOTE_API.md](docs/REMOTE_API.md)：远程控制协议（设备主动外连、批量控制）
+- [docs/REMOTE_SERVER.md](docs/REMOTE_SERVER.md)：Node / TypeScript 控制器参考实现
 - [docs/BLE_HID_PROTOCOL.md](docs/BLE_HID_PROTOCOL.md)：HID 协议
 - [docs/PERF.md](docs/PERF.md)：性能基线

@@ -1,0 +1,267 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { sanitizeForAudit } from "./protocol.js";
+
+export interface StoredDevice {
+  id: string;
+  name: string;
+  secretHash: string;
+  createdAt: number;
+  lastSeenAt?: number;
+  model?: string;
+  appVersion?: string;
+  androidSdk?: number;
+  grants: string[];
+  tags: string[];
+  preset?: string;
+}
+
+export interface EnrollTokenRecord {
+  hash: string;
+  createdAt: number;
+  expiresAt: number;
+  usedAt?: number;
+  preset?: string;
+  name?: string;
+}
+
+export interface PublicDevice extends Omit<StoredDevice, "secretHash"> {
+  online: boolean;
+}
+
+export type ConsumeTokenResult =
+  | { ok: true; preset?: string; name?: string }
+  | { ok: false; reason: "invalid" | "expired" | "used" };
+
+export interface CreateDeviceInput {
+  id?: string;
+  name: string;
+  model?: string;
+  appVersion?: string;
+  androidSdk?: number;
+  preset?: string;
+  tags?: string[];
+}
+
+export interface CreateDeviceResult {
+  device: StoredDevice;
+  secret: string;
+}
+
+export class DeviceStore {
+  private readonly devices = new Map<string, StoredDevice>();
+  private readonly hashIndex = new Map<string, string>();
+  private readonly tokens = new Map<string, EnrollTokenRecord>();
+  private readonly devicesFile: string;
+  private readonly tokensFile: string;
+  private readonly auditFile: string;
+
+  constructor(
+    private readonly dataDir: string,
+    private readonly now: () => number = () => Date.now(),
+  ) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    this.devicesFile = path.join(dataDir, "devices.json");
+    this.tokensFile = path.join(dataDir, "enroll-tokens.json");
+    this.auditFile = path.join(dataDir, "audit.jsonl");
+    this.load();
+  }
+
+  createEnrollToken(options: {
+    ttlSeconds: number;
+    preset?: string;
+    name?: string;
+  }): { token: string; expiresAt: number } {
+    this.pruneTokens();
+    const token = randomToken(24);
+    const createdAt = this.now();
+    const expiresAt = createdAt + Math.max(30, options.ttlSeconds) * 1000;
+    this.tokens.set(hashSecret(token), {
+      hash: hashSecret(token),
+      createdAt,
+      expiresAt,
+      preset: options.preset,
+      name: options.name,
+    });
+    this.persistTokens();
+    return { token, expiresAt };
+  }
+
+  consumeEnrollToken(token: string): ConsumeTokenResult {
+    const hash = hashSecret(token.trim());
+    const record = this.tokens.get(hash);
+    if (!record) {
+      this.pruneTokens();
+      return { ok: false, reason: "invalid" };
+    }
+    if (record.usedAt) return { ok: false, reason: "used" };
+    if (record.expiresAt <= this.now()) {
+      this.tokens.delete(hash);
+      this.persistTokens();
+      return { ok: false, reason: "expired" };
+    }
+    record.usedAt = this.now();
+    this.persistTokens();
+    return { ok: true, preset: record.preset, name: record.name };
+  }
+
+  createDevice(input: CreateDeviceInput): CreateDeviceResult {
+    const id = input.id?.trim() || `dev_${crypto.randomBytes(8).toString("hex")}`;
+    if (this.devices.has(id)) throw new Error(`device_id 已存在：${id}`);
+    const secret = randomToken(32);
+    const device: StoredDevice = {
+      id,
+      name: input.name.trim() || input.model?.trim() || id,
+      secretHash: hashSecret(secret),
+      createdAt: this.now(),
+      model: input.model,
+      appVersion: input.appVersion,
+      androidSdk: input.androidSdk,
+      grants: [],
+      tags: input.tags ?? [],
+      preset: input.preset,
+    };
+    this.devices.set(id, device);
+    this.hashIndex.set(device.secretHash, id);
+    this.persistDevices();
+    return { device, secret };
+  }
+
+  authenticate(secret: string): StoredDevice | null {
+    if (!secret) return null;
+    const id = this.hashIndex.get(hashSecret(secret));
+    return id ? this.devices.get(id) ?? null : null;
+  }
+
+  find(id: string): StoredDevice | undefined {
+    return this.devices.get(id);
+  }
+
+  list(): StoredDevice[] {
+    return [...this.devices.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  updatePresence(
+    id: string,
+    info: {
+      model?: string;
+      appVersion?: string;
+      androidSdk?: number;
+      grants?: string[];
+    },
+  ): StoredDevice | undefined {
+    const device = this.devices.get(id);
+    if (!device) return undefined;
+    device.lastSeenAt = this.now();
+    if (info.model) device.model = info.model;
+    if (info.appVersion) device.appVersion = info.appVersion;
+    if (typeof info.androidSdk === "number") device.androidSdk = info.androidSdk;
+    if (info.grants) device.grants = [...info.grants].sort();
+    this.persistDevices();
+    return device;
+  }
+
+  setTags(id: string, tags: string[]): StoredDevice | undefined {
+    const device = this.devices.get(id);
+    if (!device) return undefined;
+    device.tags = [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))].sort();
+    this.persistDevices();
+    return device;
+  }
+
+  appendAudit(entry: {
+    action: string;
+    deviceId?: string;
+    method?: string;
+    ok: boolean;
+    durationMs?: number;
+    args?: unknown;
+  }): void {
+    const line = JSON.stringify({
+      time: this.now(),
+      ...entry,
+      args: entry.args === undefined ? undefined : sanitizeForAudit(entry.args),
+    });
+    try {
+      fs.appendFileSync(this.auditFile, `${line}\n`, "utf8");
+      const stat = fs.statSync(this.auditFile);
+      if (stat.size > 512 * 1024) {
+        const lines = fs.readFileSync(this.auditFile, "utf8").trimEnd().split("\n").slice(-1000);
+        fs.writeFileSync(this.auditFile, `${lines.join("\n")}\n`, "utf8");
+      }
+    } catch {
+      // 审计失败不阻断控制面。
+    }
+  }
+
+  auditTail(limit: number): string[] {
+    try {
+      if (!fs.existsSync(this.auditFile)) return [];
+      return fs.readFileSync(this.auditFile, "utf8").trimEnd().split("\n").slice(-Math.max(1, limit));
+    } catch {
+      return [];
+    }
+  }
+
+  toPublic(device: StoredDevice, online: boolean): PublicDevice {
+    const { secretHash: _secretHash, ...rest } = device;
+    return { ...rest, online };
+  }
+
+  private load(): void {
+    const devices = readJson<StoredDevice[]>(this.devicesFile, []);
+    for (const device of devices) {
+      if (!device?.id || !device.secretHash) continue;
+      this.devices.set(device.id, device);
+      this.hashIndex.set(device.secretHash, device.id);
+    }
+    const tokens = readJson<EnrollTokenRecord[]>(this.tokensFile, []);
+    for (const token of tokens) {
+      if (token?.hash) this.tokens.set(token.hash, token);
+    }
+  }
+
+  private pruneTokens(): void {
+    const now = this.now();
+    let changed = false;
+    for (const [hash, token] of this.tokens) {
+      if (token.expiresAt <= now || (token.usedAt && token.usedAt < now - 24 * 60 * 60 * 1000)) {
+        this.tokens.delete(hash);
+        changed = true;
+      }
+    }
+    if (changed) this.persistTokens();
+  }
+
+  private persistDevices(): void {
+    writeJsonAtomic(this.devicesFile, [...this.devices.values()]);
+  }
+
+  private persistTokens(): void {
+    writeJsonAtomic(this.tokensFile, [...this.tokens.values()]);
+  }
+}
+
+export function hashSecret(secret: string): string {
+  return crypto.createHash("sha256").update(secret, "utf8").digest("hex");
+}
+
+export function randomToken(bytes: number): string {
+  return crypto.randomBytes(bytes).toString("base64url");
+}
+
+function readJson<T>(file: string, fallback: T): T {
+  try {
+    if (!fs.existsSync(file)) return fallback;
+    return JSON.parse(fs.readFileSync(file, "utf8")) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonAtomic(file: string, value: unknown): void {
+  const temp = `${file}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2), "utf8");
+  fs.renameSync(temp, file);
+}

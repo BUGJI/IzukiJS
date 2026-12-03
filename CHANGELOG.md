@@ -31,6 +31,9 @@
   选中设备可按需开 H.264（默认 720p / 15fps / 2 Mbps），MediaCodec ByteBuffer 编码，
   不替换 MediaProjection 的 VirtualDisplay，因此流期间截图 / OCR / 虚拟屏仍可用。
   视频按 ack 窗口丢帧，支持主动请求关键帧。
+- 新增 `server/` Node/TypeScript 控制器参考实现：设备主动 WS 网关、enroll 配对、
+  控制器 REST/WebSocket、批量命令、mDNS 发现、配对码生成与审计；附带 Dockerfile、
+  Compose 和冒烟脚本。部署与接口见 [docs/REMOTE_SERVER.md](docs/REMOTE_SERVER.md)。
 - 远程配对增强：支持 JSON / `IZUKI1:` 压缩串 / `izukijs://pair` 深链导入、相机扫码、
   enroll 短期令牌换取设备密钥，以及局域网 mDNS 发现控制器。高危 / 全量授权仍需本地
   勾选确认；网络切换时取消退避立即重连。

@@ -914,6 +914,9 @@ file.cancel        {transfer_id, direction:"download"}
 
 ## 17. 服务端实现建议（Node / TypeScript）
 
+仓库内已提供可运行的参考实现：[REMOTE_SERVER.md](REMOTE_SERVER.md) 与 `server/`。
+下面是协议层最小要点；部署、enroll、mDNS、控制器 WS 与 Docker 见该文档。
+
 推荐最小栈：
 
 | 层 | 选型 |

@@ -1,0 +1,14 @@
+services:
+  controller:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8787:8787"
+    volumes:
+      - ./data:/app/data
+    # 生产环境建议只暴露给 Caddy / Nginx，由反向代理终止 TLS：
+    # 1) 删除 ports 里的公网映射，改为 expose: ["8787"]
+    # 2) IZUKI_WS_URL=wss://control.example.com/v1/device
+    # 3) Caddy: reverse_proxy controller:8787
