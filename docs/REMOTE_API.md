@@ -5,8 +5,9 @@
 NAT / CGNAT 与多网点场景。
 
 > 状态：**v1 协议契约（实现中）**。`system` / `session` / `observe` / `input` / `app`
-> 的启动 / 查询 / 停止、`tool.call` 与 `settings` 已实现（高危设置需设备通知栏确认）；
-> `file` / `power` / `stream` 只冻结协议，代码在后续阶段实现。行为最终以实际版本为准。
+> 的启动 / 查询 / 停止、`tool.call`、`settings`（高危设置需设备通知栏确认）与
+> `file`（app / scripts / projects / sdcard、分块上传下载、APK 安装卸载）已实现；
+> `power` / `stream` 只冻结协议，代码在后续阶段实现。行为最终以实际版本为准。
 
 相关文档：
 
@@ -545,7 +546,11 @@ u16 width, u16 height, u8 rotation(0/90/180/270), u8 format(1=jpeg,2=webp), u16 
 | `scripts` | 脚本根目录 `scripts/` | 默认可用（写需 `files.write`） |
 | `projects` | 脚本根目录 `projects/` | 默认可用 |
 | `sdcard` | `/sdcard` 或 `Environment.getExternalStorageDirectory()` | 需「全部文件访问」或 Shizuku / Root |
-| `root` | `/` | 仅 Root 后端就绪且 `files.root` 授权 |
+| `root` | `/` | 仅 Root 后端就绪且 `files.root` 授权（当前版本暂未开放） |
+
+方法参数统一使用 `scope` + 相对 `path`；不传 `scope` 时默认 `app`。也接受绝对路径，
+但必须落在对应 scope 根目录内。`scripts` / `projects` 的写操作额外要求 `scripts` 授权，
+避免 `files.write` 绕过脚本权限；通过 `app` scope 访问这两个目录会被拒绝。
 
 安全规则：
 
@@ -562,8 +567,8 @@ u16 width, u16 height, u8 rotation(0/90/180/270), u8 format(1=jpeg,2=webp), u16 
 |---|---|---|
 | `file.list` | `path` | `entries[{name,path,dir,size,mtime}]` |
 | `file.stat` | `path` | `size` `mtime` `sha256`（可选） `dir` |
-| `file.read` | `path` `offset` `length` `encoding=base64\|utf8` | 单次上限 1 MiB |
-| `file.write` | `path` `data` `encoding` `append` `expected_sha256` | 单次上限 1 MiB |
+| `file.read` | `path` `offset` `length` `encoding=base64\|utf8` | 单次上限 512 KiB（base64 后仍低于 1 MiB 文本帧） |
+| `file.write` | `path` `data` `encoding` `append` `expected_sha256` | 单次上限 512 KiB |
 | `file.mkdir` | `path` | 递归创建 |
 | `file.rename` | `from` `to` | 同作用域内 |
 | `file.copy` | `from` `to` `overwrite` | 大文件建议走上传 / 下载 |
@@ -586,6 +591,8 @@ file.cancel       {transfer_id, direction:"upload"}
 - 设备按 `ack_seq + window` 接收；超出窗口的分块丢弃并返回 `busy` 事件。
 - `commit` 必须校验总大小与 `sha256`，不一致返回 `stale` 并删除临时文件。
 - 临时文件写入同目录的 `.izuki-upload-<id>.part`，提交后原子重命名。
+- 设备按 `UPLOAD_ACK_EVERY=16` 个分块回 `file.ack(direction=upload)`；服务端可据此限流。
+- 上传临时文件与 `sha256` 不匹配时会直接清理，不能继续 commit。
 
 ### 10.4 下载（设备 → 服务器）
 
@@ -598,8 +605,9 @@ file.download.done {transfer_id}（设备通知）
 file.cancel        {transfer_id, direction:"download"}
 ```
 
-- 设备按窗口发送，未收到 `ack` 超过 5 秒则暂停并降速。
-- 服务器校验 `sha256` 后再落盘；失败可请求重传指定 `seq`。
+- 设备按窗口（默认 8 个分块）发送，未收到 `ack` 时会暂停；服务器用 `file.ack` 放行后续分块。
+- 服务器校验 `sha256` 后再落盘；失败可请求重传指定 `seq`（当前实现由服务端重新发起下载）。
+- 下载完成时设备发送 `file.download.done` 通知，携带 `transfer_id` / `size` / `sha256`。
 
 ## 11. 设置管理
 
@@ -860,7 +868,8 @@ file.cancel        {transfer_id, direction:"download"}
 - `hello.features` 用于声明可选能力，例如 `settings.schema.v1`、`file.chunk.v1`、
   `stream.thumbnail.v1`；服务器必须按 features 降级。上面的 `hello` 示例是完整目标，
   当前实现只声明已经可用的项（`grant.presets.v1`、`control.v1`、`session.v1`、
-  `settings.schema.v1`、`settings.confirm.v1`），未实现的方法不会被声明。
+  `settings.schema.v1`、`settings.confirm.v1`、`file.chunk.v1`），
+  未实现的方法不会被声明。
 - 未知方法返回 `-32601`；未知字段忽略，不报错。
 - 设备侧保留最近 2 个主版本的兼容分支，具体以发布说明为准。
 

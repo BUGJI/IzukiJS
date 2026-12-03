@@ -47,6 +47,43 @@ class RemoteGrantPolicyTest {
     }
 
     @Test
+    fun fileMethodsMapToReadWriteGrants() {
+        assertEquals(
+            setOf(RemoteGrant.FILES_READ),
+            RemoteGrantPolicy.required("file.list", JSONObject()),
+        )
+        assertEquals(
+            setOf(RemoteGrant.FILES_READ),
+            RemoteGrantPolicy.required("file.download.init", JSONObject()),
+        )
+        assertEquals(
+            setOf(RemoteGrant.FILES_WRITE),
+            RemoteGrantPolicy.required("file.write", JSONObject()),
+        )
+        assertEquals(
+            setOf(RemoteGrant.FILES_WRITE),
+            RemoteGrantPolicy.required("file.upload.init", JSONObject()),
+        )
+        assertEquals(
+            setOf(RemoteGrant.FILES_WRITE),
+            RemoteGrantPolicy.required("file.delete", JSONObject()),
+        )
+        assertTrue(RemoteGrantPolicy.required("file.ack", JSONObject()).isEmpty())
+    }
+
+    @Test
+    fun appInstallNeedsDangerousAndShell() {
+        assertEquals(
+            setOf(RemoteGrant.APP_DANGEROUS, RemoteGrant.SHELL),
+            RemoteGrantPolicy.required("app.install", JSONObject()),
+        )
+        assertEquals(
+            setOf(RemoteGrant.APP_DANGEROUS, RemoteGrant.SHELL),
+            RemoteGrantPolicy.required("app.uninstall", JSONObject()),
+        )
+    }
+
+    @Test
     fun settingsRequireSettingsGrant() {
         assertEquals(
             setOf(RemoteGrant.SETTINGS),

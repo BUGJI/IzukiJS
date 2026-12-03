@@ -23,6 +23,10 @@
 - 远程设置管理接入：`settings.schema/get/set/reset/export/import/action` 从配置备份
   注册表派生，密钥只返回 `***`、回写掩码保持原值；高危设置需要 `settings.dangerous`，
   导入 / 重置 / 轮换令牌 / 清凭据等通过通知栏本地确认。远程不能修改远程连接自身配置。
+- 远程文件管理接入：`file.*` 支持 app / scripts / projects / sdcard 作用域、
+  目录浏览、读写、复制 / 移动 / 删除，以及 64 KiB 二进制分块上传下载与 ack 窗口；
+  路径经 canonicalPath 防越界与符号链接逃逸，凭据 / 配置 / 审计文件默认拒绝。
+  APK 安装 / 卸载通过 Shell 执行，需要 `app.dangerous`。
 
 ### 变更
 

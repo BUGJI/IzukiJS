@@ -33,6 +33,7 @@ object RemoteProtocol {
         "session.v1",
         "settings.schema.v1",
         "settings.confirm.v1",
+        "file.chunk.v1",
     )
 
     fun buildHello(

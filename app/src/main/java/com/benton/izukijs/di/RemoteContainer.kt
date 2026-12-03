@@ -8,6 +8,7 @@ import com.benton.izukijs.mcp.tools.OperationRegistry
 import com.benton.izukijs.remote.RemoteAuditLog
 import com.benton.izukijs.remote.RemoteConfirmationManager
 import com.benton.izukijs.remote.RemoteDispatcher
+import com.benton.izukijs.remote.RemoteFileService
 import com.benton.izukijs.remote.RemoteGrant
 import com.benton.izukijs.remote.RemoteLinkManager
 import com.benton.izukijs.remote.RemoteSettingsService
@@ -72,6 +73,16 @@ class RemoteContainer(
         allowInsecure = BuildConfig.DEBUG,
     )
 
+    val fileService = RemoteFileService(
+        context = application,
+        scriptStorage = core.scriptStorageRepository,
+        shellApi = runtime.deviceApiBundle.shellApi,
+        grantsProvider = { core.remoteConfigRepository.current().grants },
+        sendBinary = { bytes -> linkManager.sendBinary(bytes) },
+        notifySink = { event -> linkManager.sendEvent(event) },
+        scope = core.appScope,
+    )
+
     val settingsService = RemoteSettingsService(
         backup = mcp.configBackupManager,
         grantsProvider = { core.remoteConfigRepository.current().grants },
@@ -113,6 +124,7 @@ class RemoteContainer(
         virtualScreen = control.virtualScreenManager,
         settings = settingsService,
         confirmations = confirmationManager,
+        files = fileService,
         deviceQueue = core.deviceOperationQueue,
         scope = core.appScope,
         eventSink = { event -> linkManager.sendEvent(event) },

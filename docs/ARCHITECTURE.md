@@ -276,7 +276,12 @@ RemoteLinkService（前台服务保活）
   保持原值。`high` / `critical` 要求 `settings.dangerous`，`critical` 通过
   `RemoteConfirmationManager` 发通知，由 `RemoteConfirmReceiver` 回传允许 / 拒绝。
   远程连接自身配置（`remote` section）禁止远程修改。
-- 文件、电源与投屏仍待接入。
+- 文件面 `RemoteFileService` 支持 `app/scripts/projects/sdcard` 作用域：小文件走
+  JSON/base64，大文件走 64 KiB 二进制分块（上传设备 ack、下载服务端 ack 窗口）。
+  `RemotePathGuard` 用 canonicalPath 阻止 `..` / 符号链接逃逸，并拒绝凭据、配置、
+  审计文件；`files.write` 写入 `scripts/projects` 还要求 `scripts` 授权。
+  APK 安装 / 卸载通过 Shell（`pm install` / `pm uninstall`）执行，要求 `app.dangerous`。
+- 电源与投屏仍待接入。
 
 ## 自动化与通知
 

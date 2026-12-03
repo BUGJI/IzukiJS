@@ -19,6 +19,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONObject
 
 /**
@@ -81,10 +82,14 @@ class RemoteLinkManager(
         this.dispatcher = dispatcher
     }
 
-    /** 供 dispatcher 推送 `event.*` 通知；socket 已关闭时静默丢弃。 */
+    /** 供 dispatcher 推送 `event.*` / `file.*` 通知；socket 已关闭时静默丢弃。 */
     fun sendEvent(event: JSONObject) {
         socket?.send(event.toString())
     }
+
+    /** 供文件 / 投屏发送二进制帧；socket 已关闭或发送队列拒绝时返回 false。 */
+    fun sendBinary(bytes: ByteArray): Boolean =
+        socket?.send(ByteString.of(*bytes)) == true
 
     @Synchronized
     fun start() {
@@ -115,6 +120,7 @@ class RemoteLinkManager(
         welcomeJob = null
         runCatching { socket?.close(CLOSE_NORMAL, "user stop") }
         socket = null
+        dispatcher?.onDisconnected()
         publish(RemoteLinkState.DISABLED, sessionId = null)
     }
 
@@ -151,6 +157,7 @@ class RemoteLinkManager(
                     generation.incrementAndGet()
                     runCatching { socket?.close(CLOSE_NORMAL, "config changed") }
                     socket = null
+                    dispatcher?.onDisconnected()
                     connect(config)
                 }
             }
@@ -234,6 +241,7 @@ class RemoteLinkManager(
             publish(RemoteLinkState.DISABLED)
             return
         }
+        dispatcher?.onDisconnected()
         publish(RemoteLinkState.ERROR, sessionId = null, error = reason)
         logBus.warn("🔗 远程连接断开：$reason")
         scheduleReconnect()
@@ -302,6 +310,11 @@ class RemoteLinkManager(
             }
         }
 
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            if (generation.get() != gen) return
+            dispatcher?.onBinary(bytes.toByteArray())
+        }
+
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             handleDisconnect(t.message ?: "连接失败", gen)
         }
@@ -312,6 +325,7 @@ class RemoteLinkManager(
                 // 协议不兼容 / 被禁用 / 被新连接取代：继续重连只会和服务器互相踢下线。
                 desired = false
                 socket = null
+                dispatcher?.onDisconnected()
                 publish(RemoteLinkState.ERROR, sessionId = null, error = "服务器拒绝连接（$code）")
                 return
             }

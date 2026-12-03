@@ -53,6 +53,7 @@ class RemoteDispatcher(
     private val virtualScreen: VirtualScreenManager?,
     private val settings: RemoteSettingsService,
     private val confirmations: RemoteConfirmationManager,
+    private val files: RemoteFileService,
     private val deviceQueue: DeviceOperationQueue,
     private val scope: CoroutineScope,
     private val eventSink: (JSONObject) -> Unit,
@@ -123,6 +124,15 @@ class RemoteDispatcher(
             opId?.let { idempotency.put(it, final) }
             send(response(id, final))
         }
+    }
+
+    fun onBinary(data: ByteArray) {
+        val frame = RemoteBinary.parse(data) ?: return
+        files.onBinary(frame)
+    }
+
+    fun onDisconnected() {
+        files.cancelAll("disconnected")
     }
 
     private fun runTask(
@@ -207,8 +217,7 @@ class RemoteDispatcher(
             "app.info" -> appInfo(params)
             "app.list" -> appList(params)
             "app.stop" -> appStop(params)
-            "app.install", "app.uninstall" ->
-                errorResult("unsupported", "应用安装 / 卸载将在文件管理阶段提供")
+            "app.install", "app.uninstall" -> files.handle(method, params)
 
             "session.run" -> runScript(params)
             "session.stop" -> stopScript(params)
@@ -222,9 +231,7 @@ class RemoteDispatcher(
 
             else -> when {
                 method.startsWith("settings.") -> settings.handle(method, params)
-                method.startsWith("file.") ->
-                    errorResult("unsupported", "文件管理将在下一阶段提供")
-
+                method.startsWith("file.") -> files.handle(method, params)
                 else -> errorResult("unsupported", "未知方法：$method")
             }
         }
@@ -736,6 +743,7 @@ class RemoteDispatcher(
             "system.subscribe",
             "system.unsubscribe",
             "system.confirm.status",
+            "file.ack",
         )
     }
 }

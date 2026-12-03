@@ -15,9 +15,21 @@ object RemoteGrantPolicy {
         method.startsWith("observe.") -> setOf(RemoteGrant.OBSERVE)
         method.startsWith("input.") -> setOf(RemoteGrant.INPUT)
         method == "app.stop" -> setOf(RemoteGrant.APP, RemoteGrant.SHELL)
+        method == "app.install" || method == "app.uninstall" ->
+            setOf(RemoteGrant.APP_DANGEROUS, RemoteGrant.SHELL)
+
         method.startsWith("app.") -> setOf(RemoteGrant.APP)
         method.startsWith("session.") -> setOf(RemoteGrant.SCRIPTS)
         method.startsWith("settings.") -> setOf(RemoteGrant.SETTINGS)
+        method == "file.ack" || method == "file.cancel" -> emptySet()
+        method.startsWith("file.upload") -> setOf(RemoteGrant.FILES_WRITE)
+        method.startsWith("file.download") -> setOf(RemoteGrant.FILES_READ)
+
+        method == "file.write" || method == "file.mkdir" || method == "file.rename" ||
+            method == "file.copy" || method == "file.move" || method == "file.delete" ->
+            setOf(RemoteGrant.FILES_WRITE)
+
+        method.startsWith("file.") -> setOf(RemoteGrant.FILES_READ)
         method == "tool.call" -> forTool(
             params.optString("name", "").trim(),
             params.optJSONObject("arguments") ?: JSONObject(),
