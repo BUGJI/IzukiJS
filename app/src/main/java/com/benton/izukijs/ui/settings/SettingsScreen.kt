@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Folder
@@ -60,6 +61,7 @@ import com.benton.izukijs.update.UpdateState
 import com.benton.izukijs.ui.common.IzukiPageScaffold
 import com.benton.izukijs.ui.common.PageColumn
 import com.benton.izukijs.ui.common.localizedName
+import com.benton.izukijs.ui.rememberAppContainer
 import com.benton.izukijs.ui.appViewModel
 
 /** 设置分组。key 用于二级页面路由参数。 */
@@ -94,10 +96,14 @@ fun SettingsScreen(
     onOpenCategory: (SettingsCategory) -> Unit = {},
     onOpenAi: () -> Unit = {},
     onOpenMcp: () -> Unit = {},
+    onOpenRemote: () -> Unit = {},
     onOpenSetup: () -> Unit = {},
 ) {
     val viewModel: SettingsViewModel = appViewModel { SettingsViewModel(it) }
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val container = rememberAppContainer()
+    val remoteConfig by container.remoteConfigRepository.config.collectAsStateWithLifecycle()
+    val remoteStatus by container.remoteLinkManager.status.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
 
     IzukiPageScaffold(
@@ -121,6 +127,7 @@ fun SettingsScreen(
                     onOpenCategory = onOpenCategory,
                     onOpenAi = onOpenAi,
                     onOpenMcp = onOpenMcp,
+                    onOpenRemote = onOpenRemote,
                     onOpenSetup = onOpenSetup,
                 ).filter {
                     (ui.developerSettings.unlocked || it.title != developerTitle) &&
@@ -246,6 +253,19 @@ fun SettingsScreen(
                         stringResource(R.string.settings_mcp_summary_stopped)
                     },
                 ) { onOpenMcp() }
+                CategoryRow(
+                    icon = Icons.Filled.Cloud,
+                    title = stringResource(R.string.settings_remote_link),
+                    summary = when {
+                        !remoteConfig.enabled -> stringResource(R.string.settings_remote_summary_off)
+                        remoteStatus.isConnected -> stringResource(
+                            R.string.settings_remote_summary_on,
+                            remoteStatus.serverUrl,
+                        )
+
+                        else -> stringResource(R.string.settings_remote_summary_waiting)
+                    },
+                ) { onOpenRemote() }
             }
             Spacer(Modifier.height(SectionGap))
             CategoryGroup(stringResource(R.string.settings_group_security)) {
@@ -340,6 +360,7 @@ private fun settingsSearchEntries(
     onOpenCategory: (SettingsCategory) -> Unit,
     onOpenAi: () -> Unit,
     onOpenMcp: () -> Unit,
+    onOpenRemote: () -> Unit,
     onOpenSetup: () -> Unit,
 ): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(
@@ -482,6 +503,11 @@ private fun settingsSearchEntries(
         "MCP 服务器 令牌 token server",
         Icons.Filled.Hub,
     ) { onOpenMcp() },
+    SettingsSearchEntry(
+        stringResource(R.string.settings_remote_link),
+        "远程 控制 批量 控制器 remote control batch controller",
+        Icons.Filled.Cloud,
+    ) { onOpenRemote() },
     SettingsSearchEntry(
         stringResource(R.string.run_permissions_title),
         "权限 授权 能力 permission grant capability",

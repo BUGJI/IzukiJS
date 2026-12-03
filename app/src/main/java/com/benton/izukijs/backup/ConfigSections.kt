@@ -23,6 +23,9 @@ import com.benton.izukijs.model.ControlMode
 import com.benton.izukijs.model.RunMode
 import com.benton.izukijs.ocr.OcrConfig
 import com.benton.izukijs.ocr.OcrConfigRepository
+import com.benton.izukijs.remote.RemoteConfig
+import com.benton.izukijs.remote.RemoteConfigRepository
+import com.benton.izukijs.remote.RemoteGrant
 import com.benton.izukijs.core.notification.NotificationSettings
 import com.benton.izukijs.core.notification.NotificationSettingsCodec
 import com.benton.izukijs.notification.NotificationSettingsRepository
@@ -73,6 +76,7 @@ object ConfigSections {
         developer: DeveloperSettingsRepository,
         mcp: McpConfigRepository,
         tile: TileSettingsRepository,
+        remote: RemoteConfigRepository,
     ): List<ConfigSection> = listOf(
         aiSection(ai),
         ocrSection(ocr),
@@ -91,6 +95,7 @@ object ConfigSections {
         developerSection(developer),
         mcpSection(mcp),
         tileSection(tile),
+        remoteSection(remote),
     )
 
     private fun aiSection(repository: AiConfigRepository) = ConfigSectionAdapter(
@@ -527,6 +532,44 @@ object ConfigSections {
             } else {
                 o.optString("scriptId", "").takeIf { it.isNotBlank() }
             }
+        },
+    )
+
+    private fun remoteSection(repository: RemoteConfigRepository) = ConfigSectionAdapter(
+        key = "remote",
+        current = repository::current,
+        save = repository::save,
+        defaultValue = RemoteConfig(),
+        encode = { c ->
+            JSONObject().apply {
+                put("enabled", c.enabled)
+                put("serverUrl", c.serverUrl)
+                put("deviceId", c.deviceId)
+                put("grants", JSONArray().apply { c.grants.forEach { put(it.wireName) } })
+                // deviceSecret / resumeToken 是设备绑定凭据，不写入备份：导入时保留本机值。
+            }
+        },
+        decode = { o, base ->
+            val grants = if (o.has("grants")) {
+                buildSet {
+                    val array = o.optJSONArray("grants") ?: return@buildSet
+                    for (index in 0 until array.length()) {
+                        RemoteGrant.fromWire(array.optString(index, ""))?.let { add(it) }
+                    }
+                }
+            } else {
+                base.grants
+            }
+            RemoteConfig(
+                enabled = o.optBoolean("enabled", base.enabled),
+                serverUrl = o.optString("serverUrl", base.serverUrl),
+                // 设备身份与密钥都是本机绑定的：导入只带服务器地址与授权，避免出现
+                // 「A 设备的 id + B 设备的 secret」这种永远握手失败的状态。
+                deviceId = repository.current().deviceId,
+                deviceSecret = repository.current().deviceSecret,
+                grants = grants,
+                resumeToken = repository.current().resumeToken,
+            )
         },
     )
 

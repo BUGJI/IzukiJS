@@ -20,6 +20,7 @@ import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.notification.NotificationDispatcher
 import com.benton.izukijs.runtime.ScriptExecutionManager
 import com.benton.izukijs.service.McpServerService
+import com.benton.izukijs.service.RemoteLinkService
 import com.benton.izukijs.service.ScreenCapture
 import com.benton.izukijs.service.ScreenUnlockController
 import com.benton.izukijs.virtualscreen.VirtualScreenManager
@@ -38,6 +39,7 @@ class AppContainer(
     val control: ControlContainer,
     val runtime: RuntimeContainer,
     private val mcp: McpContainer,
+    val remote: RemoteContainer,
 ) {
 
     // ---- 作用域 ----
@@ -106,6 +108,10 @@ class AppContainer(
     val mcpAuditLog get() = mcp.auditLog
     val mcpServerController get() = mcp.serverController
 
+    // ---- 远程控制 ----
+    val remoteConfigRepository get() = core.remoteConfigRepository
+    val remoteLinkManager get() = remote.linkManager
+
     val configBackupManager by lazy {
         ConfigBackupManager(
             sections = ConfigSections.all(
@@ -126,6 +132,7 @@ class AppContainer(
                 developer = core.developerSettingsRepository,
                 mcp = mcp.configRepository,
                 tile = core.tileSettingsRepository,
+                remote = core.remoteConfigRepository,
             ),
             // 锁屏 PIN / 图案使用设备绑定密钥加密，不参与导出 / 导入，仅在重置时清理。
             resetOnly = listOf(core.unlockSettingsRepository::clear),
@@ -137,6 +144,14 @@ class AppContainer(
                         McpServerService.restart(application)
                     } else {
                         McpServerService.stop(application)
+                    }
+                }
+                val remote = core.remoteConfigRepository.current()
+                runCatching {
+                    if (remote.enabled && remote.isConfigured) {
+                        RemoteLinkService.restart(application)
+                    } else {
+                        RemoteLinkService.stop(application)
                     }
                 }
             },

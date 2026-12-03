@@ -213,6 +213,19 @@ if (typeof myapi !== 'undefined') {
 - 补 `app/src/test/.../runtime/api/` 下的纯逻辑测试；
 - 验证三件事：**未声明 `@need` 时可见**、**声明后未列出时不可见**、**补全里存在**。
 
+## 新增远程控制方法
+
+远程协议以 [REMOTE_API.md](REMOTE_API.md) 为唯一事实源；新增方法前先改文档，再改实现。
+
+1. 在 `remote/` 的 dispatcher 中增加方法分支，设备操作优先复用 `DeviceApiBundle` /
+   `AgentTools`，不要另写一套；
+2. 在 `RemoteGrant` 中确认所需授权；高危能力加入 `DANGEROUS`，并同步文档的风险表；
+3. 会改变设备状态的方法必须支持 `op_id` 幂等；长任务返回 `running` + `request_id`；
+4. 可能被批量下发的写操作要考虑重复执行与超时语义，失败返回 `ok:false` 而不是抛异常；
+5. 服务器不能远程修改 grant、服务器地址与审计策略；这类动作只走设备本地 UI；
+6. 同步更新 [REMOTE_API.md](REMOTE_API.md)、[ARCHITECTURE.md](ARCHITECTURE.md) 与
+   `CHANGELOG.md`，并补纯逻辑单测（协议编解码、授权校验、路径守卫）。
+
 ## 新增 MCP 工具
 
 ### 方案 A：复用 `AgentTools`（推荐用于设备操作）
@@ -328,7 +341,7 @@ if (config.allowMyFeature) add(myTool())
 
 - [ ] 只改一处事实源，其他位置由它派生
 - [ ] 失败路径有降级，不把异常抛到脚本 / MCP 客户端之外
-- [ ] 权限、安全策略、配置开关齐全
+- [ ] 权限、安全策略、配置开关齐全（远程方法同步 `RemoteGrant` 与风险表）
 - [ ] 脚本与 MCP 行为一致（设备操作）
 - [ ] 单元测试覆盖纯逻辑；设备相关改动有手动验证步骤
 - [ ] 更新 `SCRIPT_API.md` / `TOOLS.md` / `MCP.md` / `CONTROL_MODES.md` 中受影响者

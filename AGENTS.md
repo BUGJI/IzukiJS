@@ -37,6 +37,7 @@ Windows 用 `gradlew.bat`。没有单独的 format 命令；遵循 `.editorconfi
 | 识别 / OCR | `vision/VisionEngine.kt`、`ocr/OcrProcessor.kt` |
 | pipeline | `pipeline/PipelineSpec.kt`、`PipelineParser.kt`、`DevicePipelineActions.kt` |
 | MCP | `mcp/McpServerController.kt`、`mcp/tools/McpToolRegistry.kt`、`ai/AgentTools.kt` |
+| 远程控制 / 主动外连 | `remote/RemoteLinkManager.kt`、`remote/RemoteGrant.kt`、`service/RemoteLinkService.kt`、`docs/REMOTE_API.md` |
 | 配置 / 持久化 | `data/`、`core/prefs/PrefsStateStore.kt`、`backup/ConfigSections.kt` |
 | UI | `ui/<feature>/`、`ui/navigation/IzukiNavHost.kt` |
 
@@ -60,8 +61,9 @@ Windows 用 `gradlew.bat`。没有单独的 format 命令；遵循 `.editorconfi
 ## 代码约定
 
 - Kotlin 官方风格，4 空格；注释用中文，解释原因与边界，不复述代码。
-- 新依赖需有明确理由；DI 使用 Koin + `di/` 四张具名图，`org.json`、`HttpURLConnection`
-  仍为刻意选择。新增单例放入对应图，不要继续膨胀 `AppContainer` 门面。
+- 新依赖需有明确理由；DI 使用 Koin + `di/` 五张具名图（Core / Control / Runtime /
+  Mcp / Remote），`org.json`、`HttpURLConnection` 仍为刻意选择。新增单例放入对应图，
+  不要继续膨胀 `AppContainer` 门面。
 - 新增用户可见文案同时改 `res/values/strings.xml` 与 `res/values-en/strings.xml`。
 - Compose 页面不要直接做阻塞设备操作；状态放到 ViewModel / 仓库。
 - 纯逻辑尽量不依赖 `android.*`，以便 JVM 单测（参考 `PipelineRunner` / `RecordingReplay`）。
@@ -112,5 +114,6 @@ python3 scripts/check_docs.py
 - [docs/SCRIPT_API.md](docs/SCRIPT_API.md)：脚本 API
 - [docs/TOOLS.md](docs/TOOLS.md)：界面、权限、工具
 - [docs/MCP.md](docs/MCP.md)：MCP 服务
+- [docs/REMOTE_API.md](docs/REMOTE_API.md)：远程控制协议（设备主动外连、批量控制）
 - [docs/BLE_HID_PROTOCOL.md](docs/BLE_HID_PROTOCOL.md)：HID 协议
 - [docs/PERF.md](docs/PERF.md)：性能基线

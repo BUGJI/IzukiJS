@@ -216,6 +216,8 @@ dependencies {
     implementation(libs.mlkit.barcode.scanning)
     implementation(libs.material)
     implementation(libs.koin.android)
+    // 远程控制需要 wss 长连接；OkHttp 负责 TLS、WebSocket 帧与心跳，避免手写安全敏感的协议栈。
+    implementation(libs.okhttp)
     testImplementation(libs.junit)
     testImplementation(libs.json)
     testImplementation(libs.kotlinx.coroutines.test)

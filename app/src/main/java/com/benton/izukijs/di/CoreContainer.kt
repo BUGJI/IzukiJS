@@ -22,6 +22,7 @@ import com.benton.izukijs.i18n.LanguageRepository
 import com.benton.izukijs.notification.NotificationDispatcher
 import com.benton.izukijs.notification.NotificationSettingsRepository
 import com.benton.izukijs.ocr.OcrConfigRepository
+import com.benton.izukijs.remote.RemoteConfigRepository
 import com.benton.izukijs.runtime.CacheImageStore
 import com.benton.izukijs.runtime.HttpSettingsRepository
 import com.benton.izukijs.runtime.LogFileStore
@@ -115,6 +116,9 @@ class CoreContainer(val application: Application) {
     val controllerSettingsRepository = ControllerSettingsRepository(application)
 
     val captureSettingsRepository = CaptureSettingsRepository(application)
+
+    /** 远程连接配置；设备密钥在这里加密落盘，不进入配置备份。 */
+    val remoteConfigRepository = RemoteConfigRepository(application)
 
     val runLogSink = LogBusRunLogSink(logBus)
 }

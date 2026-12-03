@@ -85,6 +85,7 @@ import com.benton.izukijs.ui.settings.SettingsCategory
 import com.benton.izukijs.ui.settings.SettingsDetailScreen
 import com.benton.izukijs.ui.settings.SettingsScreen
 import com.benton.izukijs.ui.update.UpdatePromptHost
+import com.benton.izukijs.ui.remote.RemoteLinkScreen
 import com.benton.izukijs.ui.virtualscreen.VirtualScreenScreen
 import kotlinx.coroutines.launch
 
@@ -120,6 +121,7 @@ object Routes {
     const val ADB = "adb"
     const val AI = "ai"
     const val MCP = NotificationRoutes.MCP
+    const val REMOTE = "remote"
     const val VIRTUAL_SCREEN = "virtual_screen"
 
     // 脚本 id 来自文件名，允许 # % 空格等字符；直接拼进路由会被当作 fragment/转义符。
@@ -357,6 +359,7 @@ private fun MainTabsHost(
         onOpenCategory = { category -> open(Routes.settingsDetail(category)) },
         onOpenAi = { open(Routes.AI) },
         onOpenMcp = { open(Routes.MCP) },
+        onOpenRemote = { open(Routes.REMOTE) },
         onOpenVirtualScreen = { open(Routes.VIRTUAL_SCREEN) },
         userScrollEnabled = userScrollEnabled,
         isMainVisible = isMainVisible,
@@ -382,6 +385,7 @@ private fun MainTabs(
     onOpenCategory: (SettingsCategory) -> Unit,
     onOpenAi: () -> Unit,
     onOpenMcp: () -> Unit,
+    onOpenRemote: () -> Unit,
     onOpenVirtualScreen: () -> Unit,
     userScrollEnabled: Boolean,
     isMainVisible: Boolean,
@@ -415,6 +419,7 @@ private fun MainTabs(
                 onOpenCategory = onOpenCategory,
                 onOpenAi = onOpenAi,
                 onOpenMcp = onOpenMcp,
+                onOpenRemote = onOpenRemote,
                 onOpenSetup = onOpenSetup,
             )
         }
@@ -643,6 +648,9 @@ private fun NavGraphBuilder.developerGraph(navController: NavHostController) {
             onBack = { navController.popBackStack() },
             onOpenSetup = { navController.open(Routes.SETUP) },
         )
+    }
+    composable(Routes.REMOTE) {
+        RemoteLinkScreen(onBack = { navController.popBackStack() })
     }
     composable(Routes.VIRTUAL_SCREEN) {
         VirtualScreenScreen(

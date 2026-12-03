@@ -854,7 +854,8 @@ file.cancel        {transfer_id, direction:"download"}
 - 路径版本：`/v1/device`；握手字段 `protocol: "izuki-remote/1"`。
 - 只做加法兼容：新增方法、字段、错误码不升主版本；删除 / 改语义才升 `v2`。
 - `hello.features` 用于声明可选能力，例如 `settings.schema.v1`、`file.chunk.v1`、
-  `stream.thumbnail.v1`；服务器必须按 features 降级。
+  `stream.thumbnail.v1`；服务器必须按 features 降级。上面的 `hello` 示例是完整目标，
+  当前实现只声明已经可用的项（首批为 `grant.presets.v1`），未实现的方法不会被声明。
 - 未知方法返回 `-32601`；未知字段忽略，不报错。
 - 设备侧保留最近 2 个主版本的兼容分支，具体以发布说明为准。
 

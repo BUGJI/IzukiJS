@@ -29,6 +29,7 @@ import com.benton.izukijs.i18n.LanguagePreferences
 import com.benton.izukijs.mcp.core.McpBindMode
 import com.benton.izukijs.notification.NotificationIntents
 import com.benton.izukijs.service.McpServerService
+import com.benton.izukijs.service.RemoteLinkService
 import com.benton.izukijs.ui.navigation.IzukiNavHost
 import com.benton.izukijs.ui.pip.LocalIsInPip
 import com.benton.izukijs.ui.pip.PipController
@@ -82,6 +83,12 @@ class MainActivity : ComponentActivity(), PipHost {
             !container.mcpServerController.status.value.running
         ) {
             McpServerService.start(this)
+        }
+        // 远程控制只在用户可见时恢复，避免 Application 启动阶段被系统拒绝前台服务；
+        // 服务与 manager 内部都会去重，Activity 重建不会产生第二条连接。
+        val remoteConfig = container.remoteConfigRepository.current()
+        if (remoteConfig.enabled && remoteConfig.isConfigured) {
+            runCatching { RemoteLinkService.start(this) }
         }
         setContent {
             val appearance by container.appearanceRepository.settings.collectAsStateWithLifecycle()
