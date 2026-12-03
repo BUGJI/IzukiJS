@@ -30,6 +30,7 @@ object RemoteGrantPolicy {
             setOf(RemoteGrant.FILES_WRITE)
 
         method.startsWith("file.") -> setOf(RemoteGrant.FILES_READ)
+        method.startsWith("stream.") -> setOf(RemoteGrant.STREAM)
         method == "tool.call" -> forTool(
             params.optString("name", "").trim(),
             params.optJSONObject("arguments") ?: JSONObject(),

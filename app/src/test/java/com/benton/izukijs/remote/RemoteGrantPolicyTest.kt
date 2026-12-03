@@ -84,6 +84,22 @@ class RemoteGrantPolicyTest {
     }
 
     @Test
+    fun streamMethodsRequireStreamGrant() {
+        assertEquals(
+            setOf(RemoteGrant.STREAM),
+            RemoteGrantPolicy.required("stream.thumbnail.start", JSONObject()),
+        )
+        assertEquals(
+            setOf(RemoteGrant.STREAM),
+            RemoteGrantPolicy.required("stream.video.start", JSONObject()),
+        )
+        assertEquals(
+            setOf(RemoteGrant.STREAM),
+            RemoteGrantPolicy.required("stream.ack", JSONObject()),
+        )
+    }
+
+    @Test
     fun settingsRequireSettingsGrant() {
         assertEquals(
             setOf(RemoteGrant.SETTINGS),

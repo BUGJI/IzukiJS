@@ -54,6 +54,7 @@ class RemoteDispatcher(
     private val settings: RemoteSettingsService,
     private val confirmations: RemoteConfirmationManager,
     private val files: RemoteFileService,
+    private val streams: RemoteStreamService,
     private val deviceQueue: DeviceOperationQueue,
     private val scope: CoroutineScope,
     private val eventSink: (JSONObject) -> Unit,
@@ -133,6 +134,7 @@ class RemoteDispatcher(
 
     fun onDisconnected() {
         files.cancelAll("disconnected")
+        streams.cancelAll()
     }
 
     private fun runTask(
@@ -232,6 +234,7 @@ class RemoteDispatcher(
             else -> when {
                 method.startsWith("settings.") -> settings.handle(method, params)
                 method.startsWith("file.") -> files.handle(method, params)
+                method.startsWith("stream.") -> streams.handle(method, params)
                 else -> errorResult("unsupported", "未知方法：$method")
             }
         }
@@ -744,6 +747,9 @@ class RemoteDispatcher(
             "system.unsubscribe",
             "system.confirm.status",
             "file.ack",
+            "stream.ack",
+            "stream.stats",
+            "stream.request_keyframe",
         )
     }
 }

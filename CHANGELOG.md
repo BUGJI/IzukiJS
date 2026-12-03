@@ -27,6 +27,10 @@
   目录浏览、读写、复制 / 移动 / 删除，以及 64 KiB 二进制分块上传下载与 ack 窗口；
   路径经 canonicalPath 防越界与符号链接逃逸，凭据 / 配置 / 审计文件默认拒绝。
   APK 安装 / 卸载通过 Shell 执行，需要 `app.dangerous`。
+- 远程投屏接入：缩略图墙按 1~4 fps 抓帧并 JPEG 编码，走 `THUMBNAIL` 二进制帧；
+  选中设备可按需开 H.264（默认 720p / 15fps / 2 Mbps），MediaCodec ByteBuffer 编码，
+  不替换 MediaProjection 的 VirtualDisplay，因此流期间截图 / OCR / 虚拟屏仍可用。
+  视频按 ack 窗口丢帧，支持主动请求关键帧。
 
 ### 变更
 

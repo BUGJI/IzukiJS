@@ -34,6 +34,8 @@ object RemoteProtocol {
         "settings.schema.v1",
         "settings.confirm.v1",
         "file.chunk.v1",
+        "stream.thumbnail.v1",
+        "stream.video.v1",
     )
 
     fun buildHello(

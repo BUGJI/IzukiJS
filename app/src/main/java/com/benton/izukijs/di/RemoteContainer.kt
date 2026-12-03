@@ -12,6 +12,7 @@ import com.benton.izukijs.remote.RemoteFileService
 import com.benton.izukijs.remote.RemoteGrant
 import com.benton.izukijs.remote.RemoteLinkManager
 import com.benton.izukijs.remote.RemoteSettingsService
+import com.benton.izukijs.remote.RemoteStreamService
 import com.benton.izukijs.service.McpServerService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -83,6 +84,12 @@ class RemoteContainer(
         scope = core.appScope,
     )
 
+    val streamService = RemoteStreamService(
+        bundle = runtime.deviceApiBundle,
+        sendBinary = { bytes -> linkManager.sendBinary(bytes) },
+        scope = core.appScope,
+    )
+
     val settingsService = RemoteSettingsService(
         backup = mcp.configBackupManager,
         grantsProvider = { core.remoteConfigRepository.current().grants },
@@ -125,6 +132,7 @@ class RemoteContainer(
         settings = settingsService,
         confirmations = confirmationManager,
         files = fileService,
+        streams = streamService,
         deviceQueue = core.deviceOperationQueue,
         scope = core.appScope,
         eventSink = { event -> linkManager.sendEvent(event) },

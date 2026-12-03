@@ -281,7 +281,11 @@ RemoteLinkService（前台服务保活）
   `RemotePathGuard` 用 canonicalPath 阻止 `..` / 符号链接逃逸，并拒绝凭据、配置、
   审计文件；`files.write` 写入 `scripts/projects` 还要求 `scripts` 授权。
   APK 安装 / 卸载通过 Shell（`pm install` / `pm uninstall`）执行，要求 `app.dangerous`。
-- 电源与投屏仍待接入。
+- 投屏面 `RemoteStreamService`：缩略图按 fps 调 `captureProvider` 抓帧、缩放 JPEG 后走
+  `THUMBNAIL` 二进制帧；H.264 用 MediaCodec ByteBuffer 把 Bitmap 转 I420 编码，
+  不替换 `MediaProjection` 的 VirtualDisplay，因此流期间截图 / OCR / 虚拟屏仍可用。
+  视频未 ack 超过窗口会丢帧，`stream.ack` 在读取线程处理。
+- 电源仍待接入。
 
 ## 自动化与通知
 

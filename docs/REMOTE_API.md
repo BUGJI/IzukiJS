@@ -5,9 +5,10 @@
 NAT / CGNAT 与多网点场景。
 
 > 状态：**v1 协议契约（实现中）**。`system` / `session` / `observe` / `input` / `app`
-> 的启动 / 查询 / 停止、`tool.call`、`settings`（高危设置需设备通知栏确认）与
-> `file`（app / scripts / projects / sdcard、分块上传下载、APK 安装卸载）已实现；
-> `power` / `stream` 只冻结协议，代码在后续阶段实现。行为最终以实际版本为准。
+> 的启动 / 查询 / 停止、`tool.call`、`settings`（高危设置需设备通知栏确认）、
+> `file`（app / scripts / projects / sdcard、分块上传下载、APK 安装卸载）与
+> `stream`（缩略图 + 按需 H.264）已实现；`power` 只冻结协议，代码在后续阶段实现。
+> 行为最终以实际版本为准。
 
 相关文档：
 
@@ -533,7 +534,7 @@ X-Izuki-Protocol: 1
 缩略图子头（`THUMBNAIL` payload 前 8 字节）：
 
 ```text
-u16 width, u16 height, u8 rotation(0/90/180/270), u8 format(1=jpeg,2=webp), u16 reserved
+u16 width, u16 height, u8 rotation(0/1/2/3，×90°), u8 format(1=jpeg,2=webp), u16 reserved
 ```
 
 ## 10. 文件传输
@@ -697,7 +698,10 @@ file.cancel        {transfer_id, direction:"download"}
 
 ## 12. 投屏协议
 
-> 本节协议已冻结，代码在 P5 实现。默认策略：批量缩略图墙 + 选中设备按需 H.264。
+> 默认策略：批量缩略图墙 + 选中设备按需 H.264。当前实现从现有截图帧取图：
+> 缩略图走 JPEG；视频用 MediaCodec ByteBuffer 编码 I420，不替换 MediaProjection 的
+> VirtualDisplay，因此开流期间截图 / OCR / 虚拟屏仍然可用。代价是视频编码会占用 CPU，
+> 默认 720p / 15fps / 2 Mbps，可按设备性能下调。
 
 ### 12.1 缩略图
 
@@ -735,8 +739,11 @@ file.cancel        {transfer_id, direction:"download"}
 }
 ```
 
-- 编码：MediaCodec，建议 `KEY_LATENCY=1`、`KEY_I_FRAME_INTERVAL=1~2s`、
-  `KEY_BITRATE_MODE=CBR`；实际支持范围以设备能力为准。
+- 编码：MediaCodec H.264 ByteBuffer，`KEY_LATENCY=1`、`KEY_I_FRAME_INTERVAL=1s`；
+  默认 `max_width=720` / `max_height=1280`，实际支持范围以设备能力为准。
+- 已编码未 ack 的帧超过窗口（默认 8）时丢帧优先保证低延迟；服务器恢复 ack 后可请求关键帧。
+- 编码器通常在首帧后才输出 SPS/PPS；`stream.video.start` 的 `sps` / `pps` 可能为空，
+  应以随后的 `VIDEO_CONFIG` 二进制帧为准。
 - 关键帧在开始、旋转 / 尺寸变化、丢包恢复时发送；服务器可主动
   `stream.request_keyframe {stream_id}`。
 - `stream.ack {stream_id, seq, window}` 由服务器下发；设备未确认帧数超过窗口时丢帧，
@@ -868,8 +875,8 @@ file.cancel        {transfer_id, direction:"download"}
 - `hello.features` 用于声明可选能力，例如 `settings.schema.v1`、`file.chunk.v1`、
   `stream.thumbnail.v1`；服务器必须按 features 降级。上面的 `hello` 示例是完整目标，
   当前实现只声明已经可用的项（`grant.presets.v1`、`control.v1`、`session.v1`、
-  `settings.schema.v1`、`settings.confirm.v1`、`file.chunk.v1`），
-  未实现的方法不会被声明。
+  `settings.schema.v1`、`settings.confirm.v1`、`file.chunk.v1`、
+  `stream.thumbnail.v1`、`stream.video.v1`），未实现的方法不会被声明。
 - 未知方法返回 `-32601`；未知字段忽略，不报错。
 - 设备侧保留最近 2 个主版本的兼容分支，具体以发布说明为准。
 
