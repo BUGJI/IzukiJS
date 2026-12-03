@@ -31,6 +31,10 @@
   选中设备可按需开 H.264（默认 720p / 15fps / 2 Mbps），MediaCodec ByteBuffer 编码，
   不替换 MediaProjection 的 VirtualDisplay，因此流期间截图 / OCR / 虚拟屏仍可用。
   视频按 ack 窗口丢帧，支持主动请求关键帧。
+- 远程配对增强：支持 JSON / `IZUKI1:` 压缩串 / `izukijs://pair` 深链导入、相机扫码、
+  enroll 短期令牌换取设备密钥，以及局域网 mDNS 发现控制器。高危 / 全量授权仍需本地
+  勾选确认；网络切换时取消退避立即重连。
+- `RemoteLinkManager` 注册默认网络回调：网络断开关闭旧 socket，新网络可用时立即重连。
 
 ### 变更
 

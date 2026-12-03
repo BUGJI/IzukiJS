@@ -151,6 +151,37 @@ X-Izuki-Protocol: 1
 设备仍会展示本地确认框并把推荐预设置顶，确认一次即可完成配对与授权。
 不要在配对串里携带任何长期密钥。
 
+### 3.4 一次性配对配置（JSON / 压缩文本 / 二维码）
+
+控制器可以把配对信息生成 JSON，或编码成更短的二维码文本：
+
+```json
+{
+  "v": 1,
+  "server": "wss://control.example.com/v1/device",
+  "enroll": "<短期、单次 enroll 令牌>",
+  "preset": "standard",
+  "name": "Pixel 8"
+}
+```
+
+- `enroll` 与 `secret` 至少有一个；`secret` 是预发长期设备密钥，必须同时带 `device_id`。
+- `preset`：`observe` / `standard` / `full`；也可用 `grants` 显式列出能力。
+- 二维码文本：`IZUKI1:<Base64URL(deflate(JSON))>`；也接受原始 JSON 和
+  `izukijs://pair?code=<IZUKI1...>` 深链接。
+- 设备导入后仍会展示服务器、将授予的能力和风险提示；`full` 或任何高危 grant 需要
+  再勾选一次来源确认，不会被二维码静默授予。
+- 配对串含密钥，控制器不要写入日志；设备端剪贴板 / 扫码结果不落盘。
+
+### 3.5 局域网发现与自动重连
+
+- 控制器可在局域网注册 mDNS 服务 `_izukijs._tcp`，TXT 可选：
+  `path=/v1/device`、`tls=1`。设备「搜索局域网控制器」只发现地址，不代替 enroll。
+- Android 17+ 发现需要「本地网络」权限；没有权限时系统可能接管为设备选择器。
+- 设备使用默认网络回调：网络断开时关闭旧 socket，新网络可用时取消退避并立即重新握手。
+- 应用重启 / 服务恢复时，若远程连接已启用且配置完整，会自动连接上次服务器。
+- `resume_token` 用于短断线恢复；超过有效期后服务器应以 `hello` 的完整状态重新同步。
+
 ## 4. 传输与消息格式
 
 ### 4.1 帧类型
@@ -876,7 +907,8 @@ file.cancel        {transfer_id, direction:"download"}
   `stream.thumbnail.v1`；服务器必须按 features 降级。上面的 `hello` 示例是完整目标，
   当前实现只声明已经可用的项（`grant.presets.v1`、`control.v1`、`session.v1`、
   `settings.schema.v1`、`settings.confirm.v1`、`file.chunk.v1`、
-  `stream.thumbnail.v1`、`stream.video.v1`），未实现的方法不会被声明。
+  `stream.thumbnail.v1`、`stream.video.v1`、`pairing.enroll.v1`、
+  `discovery.mdns.v1`），未实现的方法不会被声明。
 - 未知方法返回 `-32601`；未知字段忽略，不报错。
 - 设备侧保留最近 2 个主版本的兼容分支，具体以发布说明为准。
 

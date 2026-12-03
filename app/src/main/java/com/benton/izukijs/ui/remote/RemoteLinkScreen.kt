@@ -146,6 +146,19 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
             )
             Spacer(Modifier.height(12.dp))
 
+            RemoteProvisioningSection(
+                config = config,
+                onApply = { next ->
+                    apply(next)
+                    RemoteLinkService.start(context)
+                },
+                onServerUrl = { url ->
+                    if (url != config.serverUrl) apply(config.copy(serverUrl = url))
+                },
+                onMessage = { message -> scope.launch { snackbar.show(message) } },
+            )
+
+            Spacer(Modifier.height(12.dp))
             SectionCard(stringResource(R.string.remote_connection_title)) {
                 SwitchRow(
                     label = stringResource(R.string.remote_enable),
@@ -274,7 +287,7 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 RemoteGrant.entries.forEach { grant ->
                     SwitchRow(
-                        label = grantLabel(grant),
+                        label = remoteGrantLabel(grant),
                         checked = grant in config.grants,
                         description = if (grant.dangerous) {
                             stringResource(R.string.remote_grant_dangerous_hint)
@@ -345,7 +358,7 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("•", style = MaterialTheme.typography.bodySmall)
                             Text(
-                                grantLabel(grant),
+                                remoteGrantLabel(grant),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(start = 4.dp),
                             )
@@ -381,24 +394,3 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
         )
     }
 }
-
-@Composable
-private fun grantLabel(grant: RemoteGrant): String = stringResource(
-    when (grant) {
-        RemoteGrant.OBSERVE -> R.string.remote_grant_observe
-        RemoteGrant.INPUT -> R.string.remote_grant_input
-        RemoteGrant.APP -> R.string.remote_grant_app
-        RemoteGrant.APP_DANGEROUS -> R.string.remote_grant_app_dangerous
-        RemoteGrant.SCRIPTS -> R.string.remote_grant_scripts
-        RemoteGrant.SHELL -> R.string.remote_grant_shell
-        RemoteGrant.STREAM -> R.string.remote_grant_stream
-        RemoteGrant.FILES_READ -> R.string.remote_grant_files_read
-        RemoteGrant.FILES_WRITE -> R.string.remote_grant_files_write
-        RemoteGrant.FILES_ROOT -> R.string.remote_grant_files_root
-        RemoteGrant.SETTINGS -> R.string.remote_grant_settings
-        RemoteGrant.SETTINGS_DANGEROUS -> R.string.remote_grant_settings_dangerous
-        RemoteGrant.UNLOCK -> R.string.remote_grant_unlock
-        RemoteGrant.POWER -> R.string.remote_grant_power
-        RemoteGrant.POWER_DANGEROUS -> R.string.remote_grant_power_dangerous
-    },
-)

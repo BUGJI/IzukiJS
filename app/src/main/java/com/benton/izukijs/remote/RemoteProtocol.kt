@@ -36,6 +36,8 @@ object RemoteProtocol {
         "file.chunk.v1",
         "stream.thumbnail.v1",
         "stream.video.v1",
+        "pairing.enroll.v1",
+        "discovery.mdns.v1",
     )
 
     fun buildHello(

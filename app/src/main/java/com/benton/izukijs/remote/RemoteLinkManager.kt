@@ -1,5 +1,8 @@
 package com.benton.izukijs.remote
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.SystemClock
 import com.benton.izukijs.BuildConfig
@@ -32,6 +35,7 @@ import org.json.JSONObject
  * 不在回调里做长耗时工作。
  */
 class RemoteLinkManager(
+    private val context: Context,
     private val configRepository: RemoteConfigRepository,
     private val logBus: LogBus,
     private val scope: CoroutineScope,
@@ -77,6 +81,33 @@ class RemoteLinkManager(
     @Volatile
     private var dispatcher: RemoteDispatcher? = null
 
+    private val connectivity = context.getSystemService(ConnectivityManager::class.java)
+
+    @Volatile
+    private var networkCallbackRegistered = false
+
+    /**
+     * Wi-Fi ↔ 蜂窝切换时立即重连，而不是等满退避。旧网络的 socket 由 onLost 关闭，
+     * 新网络 onAvailable 会取消待执行的重连并直接握手。
+     */
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            if (!desired) return
+            synchronized(this@RemoteLinkManager) {
+                if (socket != null && _status.value.state in ACTIVE_STATES) return
+                reconnectJob?.cancel()
+                reconnectJob = null
+                reconnectAttempt = 0
+                connect(configRepository.current())
+            }
+        }
+
+        override fun onLost(network: Network) {
+            if (!desired) return
+            runCatching { socket?.close(CLOSE_NORMAL, "network lost") }
+        }
+    }
+
     /** 由 DI 组装时注入；连接层不直接构造业务分发器，避免反向依赖。 */
     fun attachDispatcher(dispatcher: RemoteDispatcher?) {
         this.dispatcher = dispatcher
@@ -94,6 +125,7 @@ class RemoteLinkManager(
     @Synchronized
     fun start() {
         desired = true
+        registerNetworkCallback()
         val config = configRepository.ensureIdentity()
         lastConfig = config
         observeConfig()
@@ -113,6 +145,7 @@ class RemoteLinkManager(
     @Synchronized
     fun stop() {
         desired = false
+        unregisterNetworkCallback()
         generation.incrementAndGet()
         reconnectJob?.cancel()
         reconnectJob = null
@@ -129,6 +162,20 @@ class RemoteLinkManager(
     fun restart() {
         stop()
         start()
+    }
+
+    private fun registerNetworkCallback() {
+        if (networkCallbackRegistered) return
+        networkCallbackRegistered = runCatching {
+            connectivity?.registerDefaultNetworkCallback(networkCallback)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun unregisterNetworkCallback() {
+        if (!networkCallbackRegistered) return
+        networkCallbackRegistered = false
+        runCatching { connectivity?.unregisterNetworkCallback(networkCallback) }
     }
 
     private fun observeConfig() {
@@ -178,6 +225,12 @@ class RemoteLinkManager(
                 },
             )
             return
+        }
+        // 网络切换 / 手动重连可能走到这里；先关闭旧 socket，避免同一设备出现两条连接。
+        if (socket != null) {
+            runCatching { socket?.close(CLOSE_NORMAL, "reconnect") }
+            socket = null
+            dispatcher?.onDisconnected()
         }
         val gen = generation.incrementAndGet()
         reconnectJob?.cancel()

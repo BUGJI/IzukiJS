@@ -54,6 +54,7 @@ class RemoteContainer(
     )
 
     val linkManager = RemoteLinkManager(
+        context = application,
         configRepository = core.remoteConfigRepository,
         logBus = core.logBus,
         scope = core.appScope,
