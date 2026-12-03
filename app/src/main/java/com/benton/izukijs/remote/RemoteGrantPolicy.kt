@@ -17,6 +17,7 @@ object RemoteGrantPolicy {
         method == "app.stop" -> setOf(RemoteGrant.APP, RemoteGrant.SHELL)
         method.startsWith("app.") -> setOf(RemoteGrant.APP)
         method.startsWith("session.") -> setOf(RemoteGrant.SCRIPTS)
+        method.startsWith("settings.") -> setOf(RemoteGrant.SETTINGS)
         method == "tool.call" -> forTool(
             params.optString("name", "").trim(),
             params.optJSONObject("arguments") ?: JSONObject(),

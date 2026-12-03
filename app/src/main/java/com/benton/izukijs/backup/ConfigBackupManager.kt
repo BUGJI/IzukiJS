@@ -21,12 +21,48 @@ class ConfigBackupManager(
     private val onApplied: () -> Unit = {},
 ) {
 
+    fun sections(): List<ConfigSection> = sections
+
+    fun section(key: String): ConfigSection? = sections.firstOrNull { it.key == key }
+
+    fun exportSection(key: String): JSONObject? = section(key)?.export()
+
     fun exportJson(): String {
         val root = JSONObject()
         root.put("version", VERSION)
         root.put("exportedAt", System.currentTimeMillis())
         sections.forEach { root.put(it.key, it.export()) }
         return root.toString(2)
+    }
+
+    /**
+     * 只应用一个 section；失败时回滚该段。
+     *
+     * [notify] 为 false 时调用方自行决定运行时联动：远程逐字段修改设置时，
+     * 不应因为改一个 OCR 参数就重启 MCP / 远程连接。
+     */
+    fun importSection(key: String, value: JSONObject, notify: Boolean = true) {
+        val section = section(key) ?: throw IllegalArgumentException("未知配置段：$key")
+        val snapshot = section.export()
+        try {
+            section.import(value)
+        } catch (t: Throwable) {
+            runCatching { section.import(snapshot) }
+            throw t
+        }
+        if (notify) onApplied()
+    }
+
+    fun resetSection(key: String, notify: Boolean = true) {
+        val section = section(key) ?: throw IllegalArgumentException("未知配置段：$key")
+        val snapshot = section.export()
+        try {
+            section.reset()
+        } catch (t: Throwable) {
+            runCatching { section.import(snapshot) }
+            throw t
+        }
+        if (notify) onApplied()
     }
 
     /** 导入配置。某段缺失时保留该段的当前值；字段非法时按默认值回退。 */
@@ -49,10 +85,11 @@ class ConfigBackupManager(
         onApplied()
     }
 
-    fun resetAll() {
-        val snapshots = sections.associateWith { it.export() }
+    fun resetAll(exclude: Set<String> = emptySet()) {
+        val targets = sections.filterNot { it.key in exclude }
+        val snapshots = targets.associateWith { it.export() }
         try {
-            sections.forEach { it.reset() }
+            targets.forEach { it.reset() }
             resetOnly.forEach { it() }
         } catch (t: Throwable) {
             snapshots.forEach { (section, snapshot) ->

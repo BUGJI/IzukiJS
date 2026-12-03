@@ -5,8 +5,8 @@
 NAT / CGNAT 与多网点场景。
 
 > 状态：**v1 协议契约（实现中）**。`system` / `session` / `observe` / `input` / `app`
-> 的启动 / 查询 / 停止与 `tool.call` 已实现；`file` / `settings` / `power` / `stream`
-> 只冻结协议，代码在后续阶段实现。行为最终以实际版本为准。
+> 的启动 / 查询 / 停止、`tool.call` 与 `settings` 已实现（高危设置需设备通知栏确认）；
+> `file` / `power` / `stream` 只冻结协议，代码在后续阶段实现。行为最终以实际版本为准。
 
 相关文档：
 
@@ -637,7 +637,8 @@ file.cancel        {transfer_id, direction:"download"}
 - section 与字段从 `backup/ConfigSections.kt` 派生，不另写一份清单。
 - `type`：`bool` `int` `string` `enum` `object` `array` `secret`。
 - `risk`：`low` `medium` `high` `critical`；`high` / `critical` 需要 `settings.dangerous`，
-  `critical` 还需要本地确认。
+  `critical` 还需要设备通知栏本地确认。设备返回 `error.code=confirm_required` 与
+  `confirm_id`，服务器用 `system.confirm.status` 轮询；允许后 `result` 字段带回执行结果。
 - `restart` 表示设置生效后是否需要重建服务 / Activity。
 - `secret` 字段永不返回明文，只返回 `"***"` 与 `secret_set`。
 
@@ -660,6 +661,9 @@ file.cancel        {transfer_id, direction:"download"}
 - 部分写入成功时返回 `applied:false` + `applied_fields`，不做静默部分成功。
 - 需要重启的配置返回 `restart_required:true`，由服务器决定何时重启。
 - `settings.set` 不会触发配置备份，也不会清理凭据。
+- 单个字段修改只做必要的运行时联动；改 MCP 端口 / 令牌 / 绑定时会重启监听，
+  改 OCR / 截图等参数不会断开远程连接。
+- 设备通知权限被关闭时，`critical` 操作无法弹出本地确认，最终会返回 `expired`。
 
 ### 11.3 `settings.reset` / `export` / `import`
 
@@ -667,7 +671,7 @@ file.cancel        {transfer_id, direction:"download"}
 |---|---|---|
 | `settings.reset` | `section`（可省略表示全部） | `critical`，需本地确认；不删除脚本、录制、远程凭据 |
 | `settings.export` | `sections` | 返回脱敏配置；`secret` 字段只含 `secret_set` |
-| `settings.import` | `config` `sections` `dry_run` | `critical`；`dry_run=true` 只返回 diff |
+| `settings.import` | `config` `sections` `dry_run` | `critical`；`dry_run=true` 只返回将覆盖的段，不需要 `settings.dangerous` |
 
 ### 11.4 `settings.action`
 
@@ -855,8 +859,8 @@ file.cancel        {transfer_id, direction:"download"}
 - 只做加法兼容：新增方法、字段、错误码不升主版本；删除 / 改语义才升 `v2`。
 - `hello.features` 用于声明可选能力，例如 `settings.schema.v1`、`file.chunk.v1`、
   `stream.thumbnail.v1`；服务器必须按 features 降级。上面的 `hello` 示例是完整目标，
-  当前实现只声明已经可用的项（`grant.presets.v1`、`control.v1`、`session.v1`），
-  未实现的方法不会被声明。
+  当前实现只声明已经可用的项（`grant.presets.v1`、`control.v1`、`session.v1`、
+  `settings.schema.v1`、`settings.confirm.v1`），未实现的方法不会被声明。
 - 未知方法返回 `-32601`；未知字段忽略，不报错。
 - 设备侧保留最近 2 个主版本的兼容分支，具体以发布说明为准。
 

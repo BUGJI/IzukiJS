@@ -47,6 +47,18 @@ class RemoteGrantPolicyTest {
     }
 
     @Test
+    fun settingsRequireSettingsGrant() {
+        assertEquals(
+            setOf(RemoteGrant.SETTINGS),
+            RemoteGrantPolicy.required("settings.get", JSONObject()),
+        )
+        assertEquals(
+            setOf(RemoteGrant.SETTINGS),
+            RemoteGrantPolicy.required("settings.import", JSONObject()),
+        )
+    }
+
+    @Test
     fun sessionRequiresScripts() {
         assertEquals(
             setOf(RemoteGrant.SCRIPTS),

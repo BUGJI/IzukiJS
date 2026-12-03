@@ -1662,4 +1662,8 @@
     <string name="remote_notif_connecting">Connecting to the remote controller…</string>
     <string name="remote_notif_starting">Starting remote connection…</string>
     <string name="remote_notif_error">Remote connection error</string>
+    <string name="remote_confirm_channel">Remote action confirmation</string>
+    <string name="remote_confirm_channel_desc">High-risk remote actions need local confirmation</string>
+    <string name="remote_confirm_approve">Allow</string>
+    <string name="remote_confirm_deny">Deny</string>
 </resources>

@@ -3,8 +3,6 @@ package com.benton.izukijs.di
 import android.app.Application
 import android.content.Context
 import com.benton.izukijs.IzukiApp
-import com.benton.izukijs.backup.ConfigBackupManager
-import com.benton.izukijs.backup.ConfigSections
 import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.ControllerSettingsRepository
 import com.benton.izukijs.controller.adb.AdbManager
@@ -19,8 +17,6 @@ import com.benton.izukijs.core.runtime.RunControl
 import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.notification.NotificationDispatcher
 import com.benton.izukijs.runtime.ScriptExecutionManager
-import com.benton.izukijs.service.McpServerService
-import com.benton.izukijs.service.RemoteLinkService
 import com.benton.izukijs.service.ScreenCapture
 import com.benton.izukijs.service.ScreenUnlockController
 import com.benton.izukijs.virtualscreen.VirtualScreenManager
@@ -112,51 +108,8 @@ class AppContainer(
     val remoteConfigRepository get() = core.remoteConfigRepository
     val remoteLinkManager get() = remote.linkManager
 
-    val configBackupManager by lazy {
-        ConfigBackupManager(
-            sections = ConfigSections.all(
-                ai = core.aiConfigRepository,
-                ocr = core.ocrConfigRepository,
-                controller = core.controllerSettingsRepository,
-                capture = core.captureSettingsRepository,
-                log = core.logSettingsRepository,
-                http = core.httpSettingsRepository,
-                editor = core.editorSettingsRepository,
-                appearance = core.appearanceRepository,
-                update = core.updateSettingsRepository,
-                globalEnv = core.globalEnvRepository,
-                virtualScreen = core.virtualScreenSettingsRepository,
-                notification = core.notificationSettingsRepository,
-                runtime = core.runtimeSettingsRepository,
-                language = core.languageRepository,
-                developer = core.developerSettingsRepository,
-                mcp = mcp.configRepository,
-                tile = core.tileSettingsRepository,
-                remote = core.remoteConfigRepository,
-            ),
-            // 锁屏 PIN / 图案使用设备绑定密钥加密，不参与导出 / 导入，仅在重置时清理。
-            resetOnly = listOf(core.unlockSettingsRepository::clear),
-            // 导入 / 重置可能关闭 MCP 或改掉令牌、端口；已运行的监听必须同步重建或停止。
-            onApplied = {
-                val config = mcp.configRepository.current()
-                runCatching {
-                    if (config.enabled && config.isConfigured) {
-                        McpServerService.restart(application)
-                    } else {
-                        McpServerService.stop(application)
-                    }
-                }
-                val remote = core.remoteConfigRepository.current()
-                runCatching {
-                    if (remote.enabled && remote.isConfigured) {
-                        RemoteLinkService.restart(application)
-                    } else {
-                        RemoteLinkService.stop(application)
-                    }
-                }
-            },
-        )
-    }
+    /** 配置注册表由 [McpContainer] 持有；这里只保留兼容入口。 */
+    val configBackupManager get() = mcp.configBackupManager
 
     /** 初始化控制后端。会注册 Shizuku 监听并异步探测 Root。 */
     fun init() {

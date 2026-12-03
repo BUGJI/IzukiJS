@@ -1659,4 +1659,8 @@
     <string name="remote_notif_connecting">正在连接远程控制器…</string>
     <string name="remote_notif_starting">正在启动远程连接…</string>
     <string name="remote_notif_error">远程连接异常</string>
+    <string name="remote_confirm_channel">远程操作确认</string>
+    <string name="remote_confirm_channel_desc">远程高危操作需要在设备本地确认</string>
+    <string name="remote_confirm_approve">允许</string>
+    <string name="remote_confirm_deny">拒绝</string>
 </resources>

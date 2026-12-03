@@ -51,6 +51,8 @@ class RemoteDispatcher(
     private val runHistory: RunHistoryRepository,
     private val logFileStore: LogFileStore,
     private val virtualScreen: VirtualScreenManager?,
+    private val settings: RemoteSettingsService,
+    private val confirmations: RemoteConfirmationManager,
     private val deviceQueue: DeviceOperationQueue,
     private val scope: CoroutineScope,
     private val eventSink: (JSONObject) -> Unit,
@@ -174,8 +176,7 @@ class RemoteDispatcher(
             "system.list_operations" -> listOperations()
             "system.subscribe" -> subscribe(params)
             "system.unsubscribe" -> unsubscribe(params)
-            "system.confirm.status" ->
-                JSONObject().put("ok", true).put("state", "expired")
+            "system.confirm.status" -> confirmStatus(params)
 
             "observe.screenshot" -> toolJson("screenshot", params)
             "observe.ocr" -> toolJson("ocr", params)
@@ -219,12 +220,12 @@ class RemoteDispatcher(
             "power.wake", "power.lock", "power.unlock", "power.reboot" ->
                 errorResult("unsupported", "电源 / 解锁方法将在后续阶段提供")
 
-            else -> if (method.startsWith("file.")) {
-                errorResult("unsupported", "文件管理将在下一阶段提供")
-            } else if (method.startsWith("settings.")) {
-                errorResult("unsupported", "设置管理将在下一阶段提供")
-            } else {
-                errorResult("unsupported", "未知方法：$method")
+            else -> when {
+                method.startsWith("settings.") -> settings.handle(method, params)
+                method.startsWith("file.") ->
+                    errorResult("unsupported", "文件管理将在下一阶段提供")
+
+                else -> errorResult("unsupported", "未知方法：$method")
             }
         }
     }
@@ -641,6 +642,19 @@ class RemoteDispatcher(
             )
         }
         return JSONObject().put("ok", true).put("operations", array)
+    }
+
+    private fun confirmStatus(params: JSONObject): JSONObject {
+        val confirmId = params.optString("confirm_id", "").trim()
+        if (confirmId.isEmpty()) return errorResult("invalid_argument", "缺少 confirm_id")
+        val snapshot = confirmations.snapshot(confirmId)
+            ?: return JSONObject().put("ok", true).put("state", "expired")
+        val result = JSONObject()
+            .put("ok", true)
+            .put("state", snapshot.state.name.lowercase())
+            .put("confirm_id", snapshot.id)
+        snapshot.result?.let { result.put("result", it) }
+        return result
     }
 
     private fun subscribe(params: JSONObject): JSONObject {

@@ -27,7 +27,13 @@ object RemoteProtocol {
      * 已实现的可选能力。设置 / 文件 / 投屏方法落地后再逐个加入，
      * 避免服务端按 feature 下发尚未支持的方法。
      */
-    val FEATURES = listOf("grant.presets.v1", "control.v1", "session.v1")
+    val FEATURES = listOf(
+        "grant.presets.v1",
+        "control.v1",
+        "session.v1",
+        "settings.schema.v1",
+        "settings.confirm.v1",
+    )
 
     fun buildHello(
         id: Long,

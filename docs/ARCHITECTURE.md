@@ -270,7 +270,13 @@ RemoteLinkService（前台服务保活）
 - MCP 与远程共用 `core/DeviceOperationQueue` 的单线程队列；停止 MCP 不会关闭队列。
 - 控制面支持 `tool.call`、`observe.*`、`input.*`、`app.launch/open_url/info/list/stop`、
   `session.*`；超过 20 秒返回 `running + request_id`，结果登记在 `OperationRegistry`，
-  写操作按 `op_id` 做 60 秒幂等。文件、设置、电源与投屏仍待接入。
+  写操作按 `op_id` 做 60 秒幂等。
+- 设置面 `RemoteSettingsService` 从 `McpContainer.configBackupManager` 的 section 注册表
+  派生 schema / get / set / reset / export / import；密钥统一返回 `***`，回写 `***` 表示
+  保持原值。`high` / `critical` 要求 `settings.dangerous`，`critical` 通过
+  `RemoteConfirmationManager` 发通知，由 `RemoteConfirmReceiver` 回传允许 / 拒绝。
+  远程连接自身配置（`remote` section）禁止远程修改。
+- 文件、电源与投屏仍待接入。
 
 ## 自动化与通知
 

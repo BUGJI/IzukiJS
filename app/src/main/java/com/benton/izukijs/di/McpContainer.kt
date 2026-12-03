@@ -2,6 +2,8 @@ package com.benton.izukijs.di
 
 import android.app.Application
 import com.benton.izukijs.BuildConfig
+import com.benton.izukijs.backup.ConfigBackupManager
+import com.benton.izukijs.backup.ConfigSections
 import com.benton.izukijs.core.permission.LocalNetworkPermission
 import com.benton.izukijs.mcp.McpConfigRepository
 import com.benton.izukijs.mcp.McpServerController
@@ -9,6 +11,8 @@ import com.benton.izukijs.mcp.core.McpAuditLog
 import com.benton.izukijs.mcp.resources.McpDocCatalog
 import com.benton.izukijs.mcp.resources.McpResources
 import com.benton.izukijs.mcp.tools.McpToolRegistry
+import com.benton.izukijs.service.McpServerService
+import com.benton.izukijs.service.RemoteLinkService
 import com.benton.izukijs.service.UserRecordingService
 
 /**
@@ -27,6 +31,54 @@ class McpContainer(
     val configRepository = McpConfigRepository(application)
 
     val auditLog = McpAuditLog(application)
+
+    /**
+     * 配置备份 / 导入 / 重置的唯一注册表。
+     *
+     * 放在这里而不是 AppContainer：MCP 与远程控制都要在配置变更后重启 / 停止服务，
+     * 由同一个容器持有可避免 AppContainer 与 RemoteContainer 各建一份 sections 漂移。
+     */
+    val configBackupManager = ConfigBackupManager(
+        sections = ConfigSections.all(
+            ai = core.aiConfigRepository,
+            ocr = core.ocrConfigRepository,
+            controller = core.controllerSettingsRepository,
+            capture = core.captureSettingsRepository,
+            log = core.logSettingsRepository,
+            http = core.httpSettingsRepository,
+            editor = core.editorSettingsRepository,
+            appearance = core.appearanceRepository,
+            update = core.updateSettingsRepository,
+            globalEnv = core.globalEnvRepository,
+            virtualScreen = core.virtualScreenSettingsRepository,
+            notification = core.notificationSettingsRepository,
+            runtime = core.runtimeSettingsRepository,
+            language = core.languageRepository,
+            developer = core.developerSettingsRepository,
+            mcp = configRepository,
+            tile = core.tileSettingsRepository,
+            remote = core.remoteConfigRepository,
+        ),
+        resetOnly = listOf(core.unlockSettingsRepository::clear),
+        onApplied = {
+            val mcpConfig = configRepository.current()
+            runCatching {
+                if (mcpConfig.enabled && mcpConfig.isConfigured) {
+                    McpServerService.restart(application)
+                } else {
+                    McpServerService.stop(application)
+                }
+            }
+            val remoteConfig = core.remoteConfigRepository.current()
+            runCatching {
+                if (remoteConfig.enabled && remoteConfig.isConfigured) {
+                    RemoteLinkService.restart(application)
+                } else {
+                    RemoteLinkService.stop(application)
+                }
+            }
+        },
+    )
 
     /**
      * 仓库 docs/ 在构建期被复制到 assets/docs（见 app/build.gradle.kts），

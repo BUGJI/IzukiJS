@@ -20,6 +20,9 @@
   `app.*` / `session.*` 原生方法；与 MCP 共用单线程设备队列，写操作支持 `op_id`
   幂等，超过同步窗口返回 `running + request_id`，并可订阅运行完成事件。
   文件、设置、电源与投屏方法仍在实现中。
+- 远程设置管理接入：`settings.schema/get/set/reset/export/import/action` 从配置备份
+  注册表派生，密钥只返回 `***`、回写掩码保持原值；高危设置需要 `settings.dangerous`，
+  导入 / 重置 / 轮换令牌 / 清凭据等通过通知栏本地确认。远程不能修改远程连接自身配置。
 
 ### 变更
 

@@ -6,9 +6,14 @@ import com.benton.izukijs.mcp.core.McpConfig
 import com.benton.izukijs.mcp.tools.McpToolRegistry
 import com.benton.izukijs.mcp.tools.OperationRegistry
 import com.benton.izukijs.remote.RemoteAuditLog
+import com.benton.izukijs.remote.RemoteConfirmationManager
 import com.benton.izukijs.remote.RemoteDispatcher
 import com.benton.izukijs.remote.RemoteGrant
 import com.benton.izukijs.remote.RemoteLinkManager
+import com.benton.izukijs.remote.RemoteSettingsService
+import com.benton.izukijs.service.McpServerService
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 远程控制图。
@@ -27,6 +32,8 @@ class RemoteContainer(
     private val operations = OperationRegistry()
 
     private val auditLog = RemoteAuditLog(application)
+
+    val confirmationManager = RemoteConfirmationManager(application, core.appScope)
 
     private val toolRegistry = McpToolRegistry(
         bundle = runtime.deviceApiBundle,
@@ -65,6 +72,33 @@ class RemoteContainer(
         allowInsecure = BuildConfig.DEBUG,
     )
 
+    val settingsService = RemoteSettingsService(
+        backup = mcp.configBackupManager,
+        grantsProvider = { core.remoteConfigRepository.current().grants },
+        confirmations = confirmationManager,
+        mcpConfigRepository = mcp.configRepository,
+        unlockRepository = core.unlockSettingsRepository,
+        logFileStore = core.logFileStore,
+        logBus = core.logBus,
+        restartMcp = {
+            runCatching {
+                val config = mcp.configRepository.current()
+                if (config.enabled && config.isConfigured) {
+                    McpServerService.restart(application)
+                } else {
+                    McpServerService.stop(application)
+                }
+            }
+        },
+        disconnectRemote = {
+            // 先让本次响应写回，再断开连接；否则服务器只能看到超时。
+            core.appScope.launch {
+                delay(250)
+                linkManager.stop()
+            }
+        },
+    )
+
     val dispatcher = RemoteDispatcher(
         bundle = runtime.deviceApiBundle,
         controllers = control.controllerManager,
@@ -77,6 +111,8 @@ class RemoteContainer(
         runHistory = core.runHistoryRepository,
         logFileStore = core.logFileStore,
         virtualScreen = control.virtualScreenManager,
+        settings = settingsService,
+        confirmations = confirmationManager,
         deviceQueue = core.deviceOperationQueue,
         scope = core.appScope,
         eventSink = { event -> linkManager.sendEvent(event) },

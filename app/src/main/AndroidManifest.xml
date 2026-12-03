@@ -125,6 +125,15 @@
                 android:value="remote_control" />
         </service>
 
+        <receiver
+            android:name=".remote.RemoteConfirmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.benton.izukijs.action.REMOTE_CONFIRM_APPROVE" />
+                <action android:name="com.benton.izukijs.action.REMOTE_CONFIRM_DENY" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".service.AdbPairingService"
             android:exported="false"
