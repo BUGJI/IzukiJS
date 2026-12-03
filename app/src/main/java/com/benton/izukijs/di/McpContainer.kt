@@ -84,6 +84,7 @@ class McpContainer(
                 docs = docsCatalog,
             )
         },
+        deviceQueue = core.deviceOperationQueue,
         resourcesFactory = {
             McpResources(
                 bundle = runtime.deviceApiBundle,

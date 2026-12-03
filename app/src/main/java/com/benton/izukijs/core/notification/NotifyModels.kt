@@ -39,11 +39,12 @@ enum class NotifySource(val key: String) {
     SCHEDULE("schedule"),
     FLOW("flow"),
     MCP("mcp"),
+    REMOTE("remote"),
     SCRIPT("script"),
     ;
 
     val automatic: Boolean
-        get() = this == SCHEDULE || this == FLOW || this == MCP
+        get() = this == SCHEDULE || this == FLOW || this == MCP || this == REMOTE
 
     companion object {
         fun fromKey(key: String?): NotifySource? =

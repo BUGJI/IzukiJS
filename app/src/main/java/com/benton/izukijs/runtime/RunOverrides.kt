@@ -17,4 +17,9 @@ data class RunOverrides(
     val reuseVirtualScreen: Boolean = false,
     /** 运行模式覆盖；null 跟随脚本 @env / 默认运行模式。 */
     val runMode: RunMode? = null,
+    /**
+     * 临时运行：不把脚本写入运行历史，也不持久化本次输入值。
+     * 远程批量下发源码时使用，避免脚本中心出现打不开的「幽灵脚本」。
+     */
+    val ephemeral: Boolean = false,
 )

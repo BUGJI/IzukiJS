@@ -334,6 +334,7 @@ class ScriptExecutionManager(
                             },
                             isActive = { gate.isActive(session.runId) },
                             runModeOverride = request.overrides.runMode,
+                            ephemeral = request.overrides.ephemeral,
                         )
                     }
                 } catch (t: Throwable) {

@@ -73,6 +73,19 @@ class RemoteLinkManager(
     @Volatile
     private var reconnectAttempt = 0
 
+    @Volatile
+    private var dispatcher: RemoteDispatcher? = null
+
+    /** 由 DI 组装时注入；连接层不直接构造业务分发器，避免反向依赖。 */
+    fun attachDispatcher(dispatcher: RemoteDispatcher?) {
+        this.dispatcher = dispatcher
+    }
+
+    /** 供 dispatcher 推送 `event.*` 通知；socket 已关闭时静默丢弃。 */
+    fun sendEvent(event: JSONObject) {
+        socket?.send(event.toString())
+    }
+
     @Synchronized
     fun start() {
         desired = true
@@ -283,7 +296,9 @@ class RemoteLinkManager(
                     logBus.info("🔗 服务器要求断开远程连接")
                     stop()
                 }
-                else -> Unit // v1 控制面方法在后续 dispatcher 接入。
+                else -> dispatcher?.onRequest(message) { response ->
+                    webSocket.send(response.toString())
+                }
             }
         }
 

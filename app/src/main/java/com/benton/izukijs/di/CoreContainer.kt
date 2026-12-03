@@ -3,6 +3,7 @@ package com.benton.izukijs.di
 import android.app.Application
 import com.benton.izukijs.ai.AiConfigRepository
 import com.benton.izukijs.controller.ControllerSettingsRepository
+import com.benton.izukijs.core.concurrent.DeviceOperationQueue
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.log.LogBusRunLogSink
 import com.benton.izukijs.data.AppearanceRepository
@@ -52,6 +53,9 @@ class CoreContainer(val application: Application) {
     val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     val logBus = LogBus()
+
+    /** MCP / 远程控制共用的设备操作队列，保证点击、OCR、控件树串行执行。 */
+    val deviceOperationQueue = DeviceOperationQueue()
 
     val logSettingsRepository = LogSettingsRepository(application)
 

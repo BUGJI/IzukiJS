@@ -265,8 +265,12 @@ RemoteLinkService（前台服务保活）
 - 配置持久化在 `izukijs_remote`，`deviceSecret` / `resumeToken` 不参与配置备份。
 - 连接失败按 1s→60s 指数退避；`4401` 握手超时、`4403` 禁用、`4404` 被取代等关闭码
   在 `docs/REMOTE_API.md` 中定义。
-- 传输层使用 OkHttp（TLS + WebSocket + 心跳）；业务方法在后续 dispatcher 中复用
-  `DeviceApiBundle` / `McpToolRegistry`，不另写一套设备语义。
+- 传输层使用 OkHttp（TLS + WebSocket + 心跳）；`RemoteDispatcher` 复用
+  `DeviceApiBundle` / `McpToolRegistry` / `AgentTools`，不另写一套设备语义。
+- MCP 与远程共用 `core/DeviceOperationQueue` 的单线程队列；停止 MCP 不会关闭队列。
+- 控制面支持 `tool.call`、`observe.*`、`input.*`、`app.launch/open_url/info/list/stop`、
+  `session.*`；超过 20 秒返回 `running + request_id`，结果登记在 `OperationRegistry`，
+  写操作按 `op_id` 做 60 秒幂等。文件、设置、电源与投屏仍待接入。
 
 ## 自动化与通知
 

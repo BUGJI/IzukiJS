@@ -16,6 +16,6 @@ val appModules = module {
     single { ControlContainer(androidContext() as Application, get()) }
     single { RuntimeContainer(androidContext() as Application, get(), get()) }
     single { McpContainer(androidContext() as Application, get(), get(), get()) }
-    single { RemoteContainer(get(), get()) }
+    single { RemoteContainer(androidContext() as Application, get(), get(), get(), get()) }
     single { AppContainer(androidContext() as Application, get(), get(), get(), get(), get()) }
 }

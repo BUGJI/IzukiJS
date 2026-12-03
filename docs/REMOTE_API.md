@@ -4,9 +4,9 @@
 设备通过 `wss` 主动连接远程控制器，服务器不需要能反向访问设备，因此适合蜂窝网络、
 NAT / CGNAT 与多网点场景。
 
-> 状态：**v1 协议契约（实现中）**。`system` / `session` / `observe` / `input` / `app` /
-> `file` / `settings` / `power` / `tool.call` 为 v1 实现范围；`stream` 只冻结协议，
-> 代码在后续阶段实现。行为最终以实际版本为准。
+> 状态：**v1 协议契约（实现中）**。`system` / `session` / `observe` / `input` / `app`
+> 的启动 / 查询 / 停止与 `tool.call` 已实现；`file` / `settings` / `power` / `stream`
+> 只冻结协议，代码在后续阶段实现。行为最终以实际版本为准。
 
 相关文档：
 
@@ -855,7 +855,8 @@ file.cancel        {transfer_id, direction:"download"}
 - 只做加法兼容：新增方法、字段、错误码不升主版本；删除 / 改语义才升 `v2`。
 - `hello.features` 用于声明可选能力，例如 `settings.schema.v1`、`file.chunk.v1`、
   `stream.thumbnail.v1`；服务器必须按 features 降级。上面的 `hello` 示例是完整目标，
-  当前实现只声明已经可用的项（首批为 `grant.presets.v1`），未实现的方法不会被声明。
+  当前实现只声明已经可用的项（`grant.presets.v1`、`control.v1`、`session.v1`），
+  未实现的方法不会被声明。
 - 未知方法返回 `-32601`；未知字段忽略，不报错。
 - 设备侧保留最近 2 个主版本的兼容分支，具体以发布说明为准。
 
