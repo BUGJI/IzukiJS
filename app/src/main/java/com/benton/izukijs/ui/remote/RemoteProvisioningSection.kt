@@ -11,9 +11,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,9 +52,9 @@ import com.benton.izukijs.remote.RemoteProvisioning
 import com.benton.izukijs.remote.RemoteProvisioningCodec
 import com.benton.izukijs.remote.RemoteServerDiscovery
 import com.benton.izukijs.ui.common.ActionButtons
-import com.benton.izukijs.ui.common.LabeledField
 import com.benton.izukijs.ui.common.SectionCard
 import com.benton.izukijs.ui.common.SecretField
+import com.benton.izukijs.ui.common.StatusRow
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -89,6 +96,8 @@ fun RemoteProvisioningSection(
     val discovery = remember { RemoteServerDiscovery(context) }
     val discovered by discovery.servers.collectAsStateWithLifecycle()
     var discovering by remember { mutableStateOf(false) }
+    // 已配置时默认收起配对区，让状态与授权留在首屏；未配置时默认展开引导配对。
+    var expanded by remember(config.isConfigured) { mutableStateOf(!config.isConfigured) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -134,6 +143,7 @@ fun RemoteProvisioningSection(
                     resumeToken = "",
                 ),
             )
+            enrollToken = ""
             onMessage(resources.getString(R.string.remote_provision_applied))
             return
         }
@@ -158,6 +168,7 @@ fun RemoteProvisioningSection(
                             resumeToken = "",
                         ),
                     )
+                    enrollToken = ""
                     onMessage(resources.getString(R.string.remote_provision_applied))
                 }
 
@@ -219,103 +230,137 @@ fun RemoteProvisioningSection(
         discovering = false
     }
 
-    SectionCard(stringResource(R.string.remote_provision_title)) {
-        Text(
-            stringResource(R.string.remote_provision_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(8.dp))
-        ActionButtons {
-            Button(onClick = {
-                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                pasteText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                pasteOpen = true
-            }) {
-                Text(stringResource(R.string.remote_provision_paste))
-            }
-            OutlinedButton(onClick = { startScan() }) {
-                Text(stringResource(R.string.remote_provision_scan))
-            }
-            OutlinedButton(onClick = {
-                if (discovering) stopDiscovery() else startDiscovery()
+    SectionCard(
+        title = stringResource(R.string.remote_provision_title),
+        trailing = {
+            TextButton(onClick = {
+                // 折叠时一并停止局域网发现，避免不可见的后台搜索。
+                if (expanded) stopDiscovery()
+                expanded = !expanded
             }) {
                 Text(
                     stringResource(
-                        if (discovering) {
-                            R.string.remote_provision_stop_discovery
-                        } else {
-                            R.string.remote_provision_discover
-                        },
+                        if (expanded) R.string.common_collapse else R.string.common_expand,
                     ),
                 )
             }
-        }
-        if (discovering) {
-            Spacer(Modifier.height(6.dp))
+        },
+    ) {
+        if (expanded) {
             Text(
-                stringResource(R.string.remote_provision_discovering),
+                stringResource(R.string.remote_provision_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        discovered.forEach { server ->
-            OutlinedButton(
-                onClick = {
-                    onServerUrl(server.url)
-                    stopDiscovery()
-                },
-                modifier = Modifier.padding(top = 6.dp),
-            ) {
-                Column {
-                    Text(server.name)
+            Spacer(Modifier.height(8.dp))
+            ActionButtons {
+                Button(onClick = {
+                    val clipboard =
+                        context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    pasteText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                    pasteOpen = true
+                }) {
+                    Text(stringResource(R.string.remote_provision_paste))
+                }
+                OutlinedButton(onClick = { startScan() }) {
+                    Text(stringResource(R.string.remote_provision_scan))
+                }
+                OutlinedButton(onClick = {
+                    if (discovering) stopDiscovery() else startDiscovery()
+                }) {
                     Text(
-                        server.url,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        stringResource(
+                            if (discovering) {
+                                R.string.remote_provision_stop_discovery
+                            } else {
+                                R.string.remote_provision_discover
+                            },
+                        ),
                     )
                 }
             }
-        }
-        Spacer(Modifier.height(10.dp))
-        LabeledField(
-            label = stringResource(R.string.remote_provision_server_hint),
-            value = config.serverUrl,
-            placeholder = "wss://control.example.com/v1/device",
-            commitOnBlur = true,
-        ) { value ->
-            if (value != config.serverUrl) onServerUrl(value)
-        }
-        SecretField(
-            label = stringResource(R.string.remote_provision_enroll_token),
-            value = enrollToken,
-        ) { value -> enrollToken = value }
-        Spacer(Modifier.height(4.dp))
-        ActionButtons {
-            Button(
-                enabled = config.serverUrl.isNotBlank() &&
-                    enrollToken.isNotBlank() &&
-                    !enrolling,
-                onClick = {
-                    applyProvisioning(
-                        RemoteProvisioning(
-                            serverUrl = config.serverUrl,
-                            enrollToken = enrollToken,
-                            grants = config.grants,
-                        ),
-                    )
-                },
-            ) {
+            if (discovering) {
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    stringResource(
-                        if (enrolling) {
-                            R.string.remote_provision_enrolling
-                        } else {
-                            R.string.remote_provision_enroll_start
-                        },
-                    ),
+                    stringResource(R.string.remote_provision_discovering),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            discovered.forEach { server ->
+                OutlinedButton(
+                    onClick = {
+                        onServerUrl(server.url)
+                        stopDiscovery()
+                    },
+                    modifier = Modifier.padding(top = 6.dp),
+                ) {
+                    Column {
+                        Text(server.name)
+                        Text(
+                            server.url,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            // 服务器地址只在「连接」卡片维护，这里只展示配对将使用哪个地址，避免两处输入互相覆盖。
+            StatusRow(
+                label = stringResource(R.string.remote_provision_server_hint),
+                value = config.serverUrl.ifBlank { "—" },
+            )
+            Text(
+                stringResource(R.string.remote_provision_server_uses_connection),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SecretField(
+                label = stringResource(R.string.remote_provision_enroll_token),
+                value = enrollToken,
+            ) { value -> enrollToken = value }
+            Spacer(Modifier.height(4.dp))
+            ActionButtons {
+                Button(
+                    enabled = config.serverUrl.isNotBlank() &&
+                        enrollToken.isNotBlank() &&
+                        !enrolling,
+                    onClick = {
+                        applyProvisioning(
+                            RemoteProvisioning(
+                                serverUrl = config.serverUrl,
+                                enrollToken = enrollToken,
+                                grants = config.grants,
+                            ),
+                        )
+                    },
+                ) {
+                    if (enrolling) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            color = LocalContentColor.current,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.size(8.dp))
+                    }
+                    Text(
+                        stringResource(
+                            if (enrolling) {
+                                R.string.remote_provision_enrolling
+                            } else {
+                                R.string.remote_provision_enroll_start
+                            },
+                        ),
+                    )
+                }
+            }
+        } else {
+            Text(
+                stringResource(R.string.remote_provision_collapsed),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 
@@ -363,7 +408,7 @@ fun RemoteProvisioningSection(
             },
             title = { Text(stringResource(R.string.remote_provision_confirm_title)) },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         stringResource(
                             R.string.remote_provision_confirm_body,
@@ -404,11 +449,15 @@ fun RemoteProvisioningSection(
                     }
                     if (needAck) {
                         Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = acknowledged,
-                                onCheckedChange = { acknowledged = it },
-                            )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.toggleable(
+                                value = acknowledged,
+                                role = Role.Checkbox,
+                                onValueChange = { acknowledged = it },
+                            ),
+                        ) {
+                            Checkbox(checked = acknowledged, onCheckedChange = null)
                             Text(
                                 stringResource(R.string.remote_provision_ack),
                                 style = MaterialTheme.typography.bodySmall,

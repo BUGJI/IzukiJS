@@ -1,16 +1,28 @@
 package com.benton.izukijs.ui.remote
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.benton.izukijs.R
@@ -35,12 +48,14 @@ import com.benton.izukijs.remote.RemoteLinkState
 import com.benton.izukijs.service.RemoteLinkService
 import com.benton.izukijs.ui.common.ActionButtons
 import com.benton.izukijs.ui.common.ChipFlow
+import com.benton.izukijs.ui.common.ConfirmDialog
 import com.benton.izukijs.ui.common.IzukiPageScaffold
 import com.benton.izukijs.ui.common.LabeledField
 import com.benton.izukijs.ui.common.LocalSnackbarController
 import com.benton.izukijs.ui.common.PageColumn
 import com.benton.izukijs.ui.common.SecretField
 import com.benton.izukijs.ui.common.SectionCard
+import com.benton.izukijs.ui.common.SectionGap
 import com.benton.izukijs.ui.common.StatusRow
 import com.benton.izukijs.ui.common.SwitchRow
 import com.benton.izukijs.ui.rememberAppContainer
@@ -64,6 +79,7 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
 
     var pendingGrants by remember { mutableStateOf<Set<RemoteGrant>?>(null) }
     var acknowledged by remember { mutableStateOf(false) }
+    var confirmRevoke by remember { mutableStateOf(false) }
 
     // 首次进入页面就生成稳定设备身份，避免「先填地址、后开开关」时 hello 缺 id。
     LaunchedEffect(Unit) { container.remoteConfigRepository.ensureIdentity() }
@@ -122,6 +138,14 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
         scope.launch { snackbar.show(resources.getString(R.string.remote_revoke_all_done)) }
     }
 
+    fun copyDeviceId() {
+        val id = config.deviceId
+        if (id.isBlank()) return
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("device_id", id))
+        scope.launch { snackbar.show(resources.getString(R.string.common_copied)) }
+    }
+
     val statusText = when (status.state) {
         RemoteLinkState.CONNECTED -> stringResource(R.string.remote_status_connected)
         RemoteLinkState.CONNECTING -> stringResource(R.string.remote_status_connecting)
@@ -144,22 +168,26 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(SectionGap))
 
-            RemoteProvisioningSection(
-                config = config,
-                onApply = { next ->
-                    apply(next)
-                    RemoteLinkService.start(context)
-                },
-                onServerUrl = { url ->
-                    if (url != config.serverUrl) apply(config.copy(serverUrl = url))
-                },
-                onMessage = { message -> scope.launch { snackbar.show(message) } },
-            )
-
-            Spacer(Modifier.height(12.dp))
             SectionCard(stringResource(R.string.remote_connection_title)) {
+                StatusRow(
+                    label = stringResource(R.string.remote_status_title),
+                    value = statusText,
+                    valueColor = if (status.state == RemoteLinkState.ERROR) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                if (status.serverUrl.isNotBlank()) {
+                    Text(
+                        status.serverUrl,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 SwitchRow(
                     label = stringResource(R.string.remote_enable),
                     checked = config.enabled,
@@ -200,11 +228,6 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    stringResource(R.string.remote_manual_secret_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 Spacer(Modifier.height(12.dp))
                 Text(
                     stringResource(R.string.remote_identity_title),
@@ -214,44 +237,46 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                 StatusRow(
                     label = stringResource(R.string.remote_device_id),
                     value = config.deviceId.ifBlank { "—" },
+                    trailing = {
+                        if (config.deviceId.isNotBlank()) {
+                            IconButton(onClick = { copyDeviceId() }) {
+                                Icon(
+                                    Icons.Filled.ContentCopy,
+                                    contentDescription = stringResource(R.string.common_copy),
+                                )
+                            }
+                        }
+                    },
                 )
                 Text(
                     stringResource(R.string.remote_identity_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(12.dp))
-                StatusRow(
-                    label = stringResource(R.string.remote_status_title),
-                    value = statusText,
-                    valueColor = if (status.state == RemoteLinkState.ERROR) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-                if (status.serverUrl.isNotBlank()) {
-                    Text(
-                        status.serverUrl,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                ActionButtons {
-                    Button(
-                        enabled = config.isConfigured && !status.isConnected,
-                        onClick = { startLink() },
-                    ) { Text(stringResource(R.string.remote_connect)) }
-                    OutlinedButton(
-                        enabled = config.enabled || status.isConnected,
-                        onClick = { stopLink() },
-                    ) { Text(stringResource(R.string.remote_disconnect)) }
+                // 启停统一由上方开关负责；仅在连接失败且已配置时给一个手动重试入口。
+                if (status.state == RemoteLinkState.ERROR && config.isConfigured) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = { startLink() }) {
+                        Text(stringResource(R.string.common_retry))
+                    }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
-            SectionCard(stringResource(R.string.remote_grants_title)) {
+            Spacer(Modifier.height(SectionGap))
+            SectionCard(
+                title = stringResource(R.string.remote_grants_title),
+                trailing = {
+                    Text(
+                        stringResource(
+                            R.string.remote_grants_count,
+                            config.grants.size,
+                            RemoteGrant.entries.size,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            ) {
                 Text(
                     stringResource(R.string.remote_grants_desc),
                     style = MaterialTheme.typography.bodySmall,
@@ -269,47 +294,64 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                         onClick = { requestGrants(RemoteGrantPreset.STANDARD.grants) },
                         label = { Text(stringResource(R.string.remote_preset_standard)) },
                     )
-                    FilterChip(
-                        selected = config.preset == RemoteGrantPreset.FULL,
-                        onClick = { requestGrants(RemoteGrantPreset.FULL.grants) },
-                        label = { Text(stringResource(R.string.remote_preset_full)) },
-                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 ActionButtons {
                     Button(onClick = { requestGrants(RemoteGrantPreset.FULL.grants) }) {
                         Text(stringResource(R.string.remote_grant_all))
                     }
-                    OutlinedButton(onClick = { revokeAll() }) {
+                    OutlinedButton(onClick = { confirmRevoke = true }) {
                         Text(stringResource(R.string.remote_revoke_all))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
-                RemoteGrant.entries.forEach { grant ->
-                    SwitchRow(
-                        label = remoteGrantLabel(grant),
-                        checked = grant in config.grants,
-                        description = if (grant.dangerous) {
-                            stringResource(R.string.remote_grant_dangerous_hint)
-                        } else {
-                            null
-                        },
-                    ) { enabled ->
-                        val next = if (enabled) {
-                            config.grants + grant
-                        } else {
-                            config.grants - grant
-                        }
-                        if (enabled && grant.dangerous) {
-                            requestGrants(setOf(grant))
-                        } else {
-                            apply(config.copy(grants = next))
+                remoteGrantGroups.forEachIndexed { index, group ->
+                    if (index > 0) Spacer(Modifier.height(12.dp))
+                    Text(
+                        stringResource(group.titleRes),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    group.grants.forEach { grant ->
+                        SwitchRow(
+                            label = remoteGrantLabel(grant),
+                            checked = grant in config.grants,
+                            trailing = if (grant.dangerous) {
+                                { GrantDangerBadge() }
+                            } else {
+                                null
+                            },
+                        ) { enabled ->
+                            val next = if (enabled) {
+                                config.grants + grant
+                            } else {
+                                config.grants - grant
+                            }
+                            if (enabled && grant.dangerous) {
+                                requestGrants(setOf(grant))
+                            } else {
+                                apply(config.copy(grants = next))
+                            }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(SectionGap))
+            RemoteProvisioningSection(
+                config = config,
+                onApply = { next ->
+                    apply(next)
+                    RemoteLinkService.start(context)
+                },
+                onServerUrl = { url ->
+                    if (url != config.serverUrl) apply(config.copy(serverUrl = url))
+                },
+                onMessage = { message -> scope.launch { snackbar.show(message) } },
+            )
+
+            Spacer(Modifier.height(SectionGap))
             Text(
                 stringResource(R.string.remote_warning),
                 style = MaterialTheme.typography.bodySmall,
@@ -347,7 +389,7 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                 )
             },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(stringResource(R.string.remote_grant_all_warning))
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -365,11 +407,15 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = acknowledged,
-                            onCheckedChange = { acknowledged = it },
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.toggleable(
+                            value = acknowledged,
+                            role = Role.Checkbox,
+                            onValueChange = { acknowledged = it },
+                        ),
+                    ) {
+                        Checkbox(checked = acknowledged, onCheckedChange = null)
                         Text(
                             stringResource(R.string.remote_grant_all_ack),
                             style = MaterialTheme.typography.bodySmall,
@@ -391,6 +437,36 @@ fun RemoteLinkScreen(onBack: () -> Unit) {
                     },
                 ) { Text(stringResource(R.string.common_cancel)) }
             },
+        )
+    }
+
+    if (confirmRevoke) {
+        ConfirmDialog(
+            title = stringResource(R.string.remote_revoke_all),
+            message = stringResource(R.string.remote_revoke_all_confirm),
+            confirmLabel = stringResource(R.string.remote_revoke_all),
+            destructive = true,
+            onConfirm = {
+                confirmRevoke = false
+                revokeAll()
+            },
+            onDismiss = { confirmRevoke = false },
+        )
+    }
+}
+
+/** 授权列表里的高危标记，替代每行重复一句风险说明。 */
+@Composable
+private fun GrantDangerBadge() {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+    ) {
+        Text(
+            stringResource(R.string.remote_grant_dangerous_badge),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }
