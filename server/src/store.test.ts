@@ -72,3 +72,38 @@ test("重复 device_id 被拒绝", () => {
     cleanup();
   }
 });
+
+test("设备可禁用、轮换密钥并删除", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    const created = store.createDevice({ id: "dev_test", name: "A" });
+    assert.equal(store.setDisabled("dev_test", true)?.disabled, true);
+    assert.equal(store.find("dev_test")?.disabled, true);
+
+    const rotated = store.rotateSecret("dev_test");
+    assert.ok(rotated);
+    assert.notEqual(rotated?.secret, created.secret);
+    assert.equal(store.authenticate(created.secret), null);
+    assert.equal(store.authenticate(rotated!.secret)?.id, "dev_test");
+
+    assert.equal(store.deleteDevice("dev_test"), true);
+    assert.equal(store.find("dev_test"), undefined);
+    assert.equal(store.authenticate(rotated!.secret), null);
+    assert.equal(store.deleteDevice("dev_test"), false);
+  } finally {
+    cleanup();
+  }
+});
+
+test("审计先缓冲，读取时再落盘", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    store.appendAudit({ action: "command", ok: true, args: { secret: "abc" } });
+    const lines = store.auditTail(10);
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0]?.includes("abc"), false);
+    assert.equal(lines[0]?.includes("***"), true);
+  } finally {
+    cleanup();
+  }
+});

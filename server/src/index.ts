@@ -76,6 +76,7 @@ function shutdown(): void {
   mdns?.stop();
   hub.close();
   gateway.close();
+  store.flush();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2_000).unref();
 }
@@ -91,6 +92,10 @@ async function handleHttp(request: IncomingMessage, response: ServerResponse): P
   const parts = url.pathname.split("/").filter(Boolean);
 
   if (request.method === "GET" && url.pathname === "/health") {
+    if (!isAdminRequest(request)) {
+      sendJson(response, 200, { ok: true, status: "ok", server_time_ms: Date.now() });
+      return;
+    }
     sendJson(response, 200, {
       ok: true,
       status: "ok",
@@ -151,6 +156,34 @@ async function handleHttp(request: IncomingMessage, response: ServerResponse): P
     parts[4] === "tags"
   ) {
     await handleTags(request, response, parts[3]);
+    return;
+  }
+
+  if (
+    parts.length === 4 &&
+    parts[0] === "api" &&
+    parts[1] === "v1" &&
+    parts[2] === "devices"
+  ) {
+    if (request.method === "PATCH" || request.method === "PUT") {
+      await handleUpdateDevice(request, response, parts[3]);
+      return;
+    }
+    if (request.method === "DELETE") {
+      handleDeleteDevice(response, parts[3]);
+      return;
+    }
+  }
+
+  if (
+    request.method === "POST" &&
+    parts.length === 5 &&
+    parts[0] === "api" &&
+    parts[1] === "v1" &&
+    parts[2] === "devices" &&
+    parts[4] === "rotate-secret"
+  ) {
+    handleRotateSecret(request, response, parts[3]);
     return;
   }
 
@@ -333,14 +366,84 @@ async function handleTags(
   const body = asObject(await readJson(request));
   const device = store.setTags(deviceId, stringList(body.tags));
   if (!device) throw new HttpError(404, "设备不存在");
+  hub.notify("device.status", {
+    online: gateway.isOnline(deviceId),
+    device: store.toPublic(device, gateway.isOnline(deviceId)),
+  });
   sendJson(response, 200, { ok: true, device: store.toPublic(device, gateway.isOnline(deviceId)) });
 }
 
-function requireAdmin(request: IncomingMessage): void {
-  const token = bearer(request.headers.authorization);
-  if (!token || !secureEqual(token, config.adminToken)) {
-    throw new HttpError(401, "Unauthorized");
+async function handleUpdateDevice(
+  request: IncomingMessage,
+  response: ServerResponse,
+  deviceId: string,
+): Promise<void> {
+  const body = asObject(await readJson(request));
+  if (typeof body.disabled !== "boolean") {
+    throw new HttpError(400, "目前只支持 disabled 字段");
   }
+  const device = store.setDisabled(deviceId, body.disabled);
+  if (!device) throw new HttpError(404, "设备不存在");
+  if (body.disabled) {
+    // 4403 是设备端的致命关闭码：禁用后不会立即无限重试。
+    gateway.disconnectDevice(deviceId, 4403, "device disabled");
+  }
+  store.appendAudit({
+    action: body.disabled ? "device.disable" : "device.enable",
+    deviceId,
+    ok: true,
+  });
+  const online = body.disabled ? false : gateway.isOnline(deviceId);
+  hub.notify("device.status", {
+    online,
+    device: store.toPublic(device, online),
+  });
+  sendJson(response, 200, { ok: true, device: store.toPublic(device, online) });
+}
+
+function handleDeleteDevice(response: ServerResponse, deviceId: string): void {
+  gateway.disconnectDevice(deviceId, 4401, "device deleted");
+  if (!store.deleteDevice(deviceId)) throw new HttpError(404, "设备不存在");
+  store.appendAudit({ action: "device.delete", deviceId, ok: true });
+  hub.onDeviceRemoved(deviceId);
+  sendJson(response, 200, { ok: true });
+}
+
+function handleRotateSecret(
+  request: IncomingMessage,
+  response: ServerResponse,
+  deviceId: string,
+): void {
+  const rotated = store.rotateSecret(deviceId);
+  if (!rotated) throw new HttpError(404, "设备不存在");
+  gateway.disconnectDevice(deviceId, 4401, "device secret rotated");
+  const wsUrl = resolveWsUrl(request);
+  const code = encodePairingCode({
+    server: wsUrl,
+    secret: rotated.secret,
+    device_id: rotated.device.id,
+    preset: rotated.device.preset,
+    name: rotated.device.name,
+  });
+  store.appendAudit({ action: "device.rotate_secret", deviceId, ok: true });
+  sendJson(response, 200, {
+    ok: true,
+    device_id: rotated.device.id,
+    // 新密钥只返回这一次；设备需要重新配对。
+    device_secret: rotated.secret,
+    ws_url: wsUrl,
+    pairing_code: code,
+    deep_link: encodeDeepLink(code),
+  });
+}
+
+function requireAdmin(request: IncomingMessage): void {
+  if (!isAdminRequest(request)) throw new HttpError(401, "Unauthorized");
+}
+
+function isAdminRequest(request: IncomingMessage): boolean {
+  const token = bearer(request.headers.authorization);
+  return Boolean(token && secureEqual(token, config.adminToken));
 }
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
@@ -364,7 +467,12 @@ function resolveWsUrl(request: IncomingMessage): string {
   if (config.wsUrl) return config.wsUrl;
   const forwarded = request.headers["x-forwarded-proto"];
   const secure = typeof forwarded === "string" && forwarded.split(",")[0].trim() === "https";
-  const host = request.headers.host ?? `127.0.0.1:${config.port}`;
+  const rawHost = request.headers.host;
+  // 只接受常规 host:port，避免把伪造的 Host 头写进配对码。
+  const host =
+    rawHost && /^[A-Za-z0-9.:\-\[\]]+$/.test(rawHost)
+      ? rawHost
+      : `127.0.0.1:${config.port}`;
   return `${secure ? "wss" : "ws"}://${host}/v1/device`;
 }
 
@@ -380,7 +488,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown): void
 function setCors(response: ServerResponse): void {
   response.setHeader("Access-Control-Allow-Origin", config.corsOrigin);
   response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
-  response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  response.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
 }
 
 function bearer(value: string | undefined): string | null {

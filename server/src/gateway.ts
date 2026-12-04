@@ -5,6 +5,7 @@ import { WebSocket, WebSocketServer, type RawData } from "ws";
 import type { ServerConfig } from "./config.js";
 import {
   errorResult,
+  MAX_WS_PAYLOAD,
   parseHello,
   parseMessage,
   result,
@@ -32,11 +33,12 @@ export interface DeviceSnapshot {
 }
 
 export type DeviceCallResult =
-  | { ok: true; result: unknown; elapsedMs: number }
+  | { ok: true; result: unknown; elapsedMs: number; requestId?: string }
   | {
       ok: false;
       error: { code: string; message: string; retriable?: boolean };
       elapsedMs: number;
+      requestId?: string;
     };
 
 export interface DeviceEventSink {
@@ -47,6 +49,7 @@ export interface DeviceEventSink {
 }
 
 interface PendingRequest {
+  id: string;
   method: string;
   startedAt: number;
   resolve: (value: DeviceCallResult) => void;
@@ -54,7 +57,10 @@ interface PendingRequest {
 }
 
 export class DeviceGateway {
-  private readonly wss = new WebSocketServer({ noServer: true });
+  private readonly wss = new WebSocketServer({
+    noServer: true,
+    maxPayload: MAX_WS_PAYLOAD,
+  });
   private readonly connections = new Map<string, DeviceConnection>();
 
   constructor(
@@ -70,6 +76,18 @@ export class DeviceGateway {
     const device = secret ? this.store.authenticate(secret) : null;
     if (!device) {
       rejectUpgrade(socket, 401, "Unauthorized");
+      return true;
+    }
+    if (device.disabled) {
+      // 协议 4403：设备被服务端禁用；设备端会把它当致命关闭码，不再重连。
+      this.wss.handleUpgrade(request, socket, head, (ws) => {
+        ws.on("error", () => {});
+        try {
+          ws.close(4403, "device disabled");
+        } catch {
+          // ignore
+        }
+      });
       return true;
     }
     this.wss.handleUpgrade(request, socket, head, (ws) => {
@@ -101,6 +119,11 @@ export class DeviceGateway {
 
   isOnline(deviceId: string): boolean {
     return this.connections.get(deviceId)?.ready ?? false;
+  }
+
+  /** 主动断开设备；用于禁用、吊销密钥或删除设备。 */
+  disconnectDevice(deviceId: string, code: number, reason: string): void {
+    this.connections.get(deviceId)?.close(code, reason);
   }
 
   snapshots(): DeviceSnapshot[] {
@@ -144,7 +167,7 @@ export class DeviceGateway {
   }
 
   close(): void {
-    for (const connection of this.connections.values()) connection.close(1001, "server shutdown");
+    for (const connection of this.connections.values()) connection.close(4405, "server shutdown");
     this.connections.clear();
     this.wss.close();
   }
@@ -197,6 +220,19 @@ class DeviceConnection {
         elapsedMs: 0,
       });
     }
+    // 心跳与停止流不计入并发窗口：满负载时也要能探活和释放编码器。
+    const exempt = method === "system.ping" || method.endsWith(".stop");
+    if (!exempt && this.pending.size >= this.config.maxInflight) {
+      return Promise.resolve({
+        ok: false,
+        error: {
+          code: "busy",
+          message: `设备未完成请求已达上限（${this.config.maxInflight}）`,
+          retriable: true,
+        },
+        elapsedMs: 0,
+      });
+    }
     const id = `srv_${++this.sequence}`;
     const startedAt = Date.now();
     return new Promise<DeviceCallResult>((resolve) => {
@@ -210,9 +246,11 @@ class DeviceConnection {
             retriable: true,
           },
           elapsedMs: Date.now() - startedAt,
+          requestId: id,
         });
-      }, Math.max(1_000, timeoutMs));
+      }, Math.min(120_000, Math.max(1_000, timeoutMs)));
       this.pending.set(id, {
+        id,
         method,
         startedAt,
         resolve: (value) => resolve(value),
@@ -233,6 +271,7 @@ class DeviceConnection {
         ok: false,
         error: { code: "offline", message: "设备连接已关闭", retriable: true },
         elapsedMs: Date.now() - pending.startedAt,
+        requestId: pending.id,
       });
     }
     this.pending.clear();
@@ -244,6 +283,7 @@ class DeviceConnection {
   }
 
   private onMessage(data: RawData, isBinary: boolean): void {
+    if (this.closed) return;
     if (isBinary) {
       if (this.ready) {
         const frame = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
@@ -295,9 +335,15 @@ class DeviceConnection {
             retriable: false,
           },
           elapsedMs,
+          requestId: pending.id,
         });
       } else {
-        pending.resolve({ ok: true, result: message.result, elapsedMs });
+        pending.resolve({
+          ok: true,
+          result: message.result,
+          elapsedMs,
+          requestId: pending.id,
+        });
       }
     }
   }
@@ -358,7 +404,7 @@ class DeviceConnection {
     this.heartbeatTimer = setInterval(() => {
       if (!this.ready || this.closed) return;
       if (Date.now() - this.lastPongAt > this.config.heartbeatMs * 3) {
-        this.close(4405, "heartbeat timeout");
+        this.close(4406, "heartbeat timeout");
         return;
       }
       void this.request("system.ping", { t_ms: Date.now() }, 5_000).then((response) => {
@@ -367,7 +413,7 @@ class DeviceConnection {
           this.missedPings = 0;
         } else {
           this.missedPings += 1;
-          if (this.missedPings >= 3) this.close(4405, "heartbeat timeout");
+          if (this.missedPings >= 3) this.close(4406, "heartbeat timeout");
         }
       });
     }, this.config.heartbeatMs);
@@ -383,6 +429,7 @@ class DeviceConnection {
         ok: false,
         error: { code: "offline", message: "设备连接已断开", retriable: true },
         elapsedMs: Date.now() - pending.startedAt,
+        requestId: pending.id,
       });
     }
     this.pending.clear();

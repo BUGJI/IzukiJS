@@ -15,6 +15,7 @@ export interface StoredDevice {
   grants: string[];
   tags: string[];
   preset?: string;
+  disabled?: boolean;
 }
 
 export interface EnrollTokenRecord {
@@ -56,6 +57,11 @@ export class DeviceStore {
   private readonly devicesFile: string;
   private readonly tokensFile: string;
   private readonly auditFile: string;
+  private devicesDirty = false;
+  private devicesTimer?: NodeJS.Timeout;
+  private readonly auditPending: string[] = [];
+  private auditTimer?: NodeJS.Timeout;
+  private auditWrites = 0;
 
   constructor(
     private readonly dataDir: string,
@@ -158,8 +164,38 @@ export class DeviceStore {
     if (info.appVersion) device.appVersion = info.appVersion;
     if (typeof info.androidSdk === "number") device.androidSdk = info.androidSdk;
     if (info.grants) device.grants = [...info.grants].sort();
+    // 设备重连风暴时不必每次都同步落盘；合并短时间内的 presence 更新。
+    this.devicesDirty = true;
+    this.schedulePersistDevices();
+    return device;
+  }
+
+  setDisabled(id: string, disabled: boolean): StoredDevice | undefined {
+    const device = this.devices.get(id);
+    if (!device) return undefined;
+    device.disabled = disabled || undefined;
     this.persistDevices();
     return device;
+  }
+
+  deleteDevice(id: string): boolean {
+    const device = this.devices.get(id);
+    if (!device) return false;
+    this.devices.delete(id);
+    this.hashIndex.delete(device.secretHash);
+    this.persistDevices();
+    return true;
+  }
+
+  rotateSecret(id: string): { device: StoredDevice; secret: string } | null {
+    const device = this.devices.get(id);
+    if (!device) return null;
+    this.hashIndex.delete(device.secretHash);
+    const secret = randomToken(32);
+    device.secretHash = hashSecret(secret);
+    this.hashIndex.set(device.secretHash, id);
+    this.persistDevices();
+    return { device, secret };
   }
 
   setTags(id: string, tags: string[]): StoredDevice | undefined {
@@ -183,24 +219,34 @@ export class DeviceStore {
       ...entry,
       args: entry.args === undefined ? undefined : sanitizeForAudit(entry.args),
     });
-    try {
-      fs.appendFileSync(this.auditFile, `${line}\n`, "utf8");
-      const stat = fs.statSync(this.auditFile);
-      if (stat.size > 512 * 1024) {
-        const lines = fs.readFileSync(this.auditFile, "utf8").trimEnd().split("\n").slice(-1000);
-        fs.writeFileSync(this.auditFile, `${lines.join("\n")}\n`, "utf8");
-      }
-    } catch {
-      // 审计失败不阻断控制面。
+    this.auditPending.push(`${line}\n`);
+    // 缓冲过大时立即落盘，避免长时间不写或内存无限增长。
+    if (this.auditPending.length >= 200) {
+      this.flushAudit();
+      return;
     }
+    this.scheduleAuditFlush();
   }
 
   auditTail(limit: number): string[] {
+    this.flushAudit();
     try {
       if (!fs.existsSync(this.auditFile)) return [];
       return fs.readFileSync(this.auditFile, "utf8").trimEnd().split("\n").slice(-Math.max(1, limit));
     } catch {
       return [];
+    }
+  }
+
+  /** 进程退出前把缓冲写入磁盘。 */
+  flush(): void {
+    this.flushAudit();
+    if (this.devicesDirty) {
+      try {
+        this.persistDevices();
+      } catch {
+        // 退出阶段落盘失败不再抛出。
+      }
     }
   }
 
@@ -235,7 +281,63 @@ export class DeviceStore {
   }
 
   private persistDevices(): void {
+    if (this.devicesTimer) {
+      clearTimeout(this.devicesTimer);
+      this.devicesTimer = undefined;
+    }
     writeJsonAtomic(this.devicesFile, [...this.devices.values()]);
+    this.devicesDirty = false;
+  }
+
+  private schedulePersistDevices(): void {
+    if (this.devicesTimer) return;
+    this.devicesTimer = setTimeout(() => {
+      this.devicesTimer = undefined;
+      if (!this.devicesDirty) return;
+      try {
+        this.persistDevices();
+      } catch {
+        // 落盘失败不阻断控制面；下次 presence 更新会重试。
+      }
+    }, 200);
+    this.devicesTimer.unref();
+  }
+
+  private scheduleAuditFlush(): void {
+    if (this.auditTimer) return;
+    this.auditTimer = setTimeout(() => {
+      this.auditTimer = undefined;
+      this.flushAudit();
+    }, 250);
+    this.auditTimer.unref();
+  }
+
+  private flushAudit(): void {
+    if (this.auditPending.length === 0) return;
+    if (this.auditTimer) {
+      clearTimeout(this.auditTimer);
+      this.auditTimer = undefined;
+    }
+    const payload = this.auditPending.join("");
+    this.auditPending.length = 0;
+    try {
+      fs.appendFileSync(this.auditFile, payload, "utf8");
+      this.auditWrites += 1;
+      // 每 40 次追加检查一次大小，避免每次命令都 stat + 可能全量重写。
+      if (this.auditWrites % 40 === 0) {
+        const stat = fs.statSync(this.auditFile);
+        if (stat.size > 512 * 1024) {
+          const lines = fs
+            .readFileSync(this.auditFile, "utf8")
+            .trimEnd()
+            .split("\n")
+            .slice(-1000);
+          fs.writeFileSync(this.auditFile, `${lines.join("\n")}\n`, "utf8");
+        }
+      }
+    } catch {
+      // 审计失败不阻断控制面。
+    }
   }
 
   private persistTokens(): void {

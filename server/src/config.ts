@@ -10,6 +10,12 @@ export interface ServerConfig {
   heartbeatMs: number;
   maxBatchDevices: number;
   maxInflight: number;
+  /** 单台设备同时允许的投屏流数量（缩略图 + 视频）。 */
+  maxStreamsPerDevice: number;
+  /** 控制器 WS 发送缓冲上限；超过后丢弃非关键帧，避免慢控制端拖垮服务端。 */
+  maxControllerBufferBytes: number;
+  /** 控制器 WS 的 ping 间隔；连续两个周期无 pong 视为半开连接。 */
+  controllerHeartbeatMs: number;
   mdnsEnabled: boolean;
   mdnsName: string;
   mdnsPort: number;
@@ -43,9 +49,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     wsUrl,
     dataDir: path.resolve(env.IZUKI_DATA_DIR?.trim() || "./data"),
     enrollTtlSeconds: intEnv(env.IZUKI_ENROLL_TTL_SECONDS, 600),
-    heartbeatMs: intEnv(env.IZUKI_HEARTBEAT_MS, 15_000),
+    heartbeatMs: Math.min(60_000, Math.max(5_000, intEnv(env.IZUKI_HEARTBEAT_MS, 15_000))),
     maxBatchDevices: intEnv(env.IZUKI_MAX_BATCH_DEVICES, 100),
     maxInflight: intEnv(env.IZUKI_MAX_INFLIGHT, 4),
+    maxStreamsPerDevice: intEnv(env.IZUKI_MAX_STREAMS_PER_DEVICE, 8),
+    maxControllerBufferBytes: intEnv(
+      env.IZUKI_MAX_CONTROLLER_BUFFER_BYTES,
+      2 * 1024 * 1024,
+    ),
+    controllerHeartbeatMs: Math.min(
+      120_000,
+      Math.max(10_000, intEnv(env.IZUKI_CONTROLLER_HEARTBEAT_MS, 30_000)),
+    ),
     mdnsEnabled: boolEnv(env.IZUKI_MDNS_ENABLED, true),
     mdnsName: env.IZUKI_MDNS_NAME?.trim() || "Izuki Controller",
     mdnsPort: intEnv(env.IZUKI_MDNS_PORT, port),

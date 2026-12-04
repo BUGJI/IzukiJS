@@ -369,10 +369,15 @@ class RemoteLinkManager(
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            // 旧 socket 的失败回调可能晚于新连接建立，不能影响当前 generation。
+            if (generation.get() != gen) return
             handleDisconnect(t.message ?: "连接失败", gen)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            // 旧 socket 被服务器以 4404 取代时，新连接可能已经建立；
+            // 没有 generation 校验会把新连接一起置为 desired=false 并取消新流。
+            if (generation.get() != gen) return
             if (!desired) return
             if (code in FATAL_CLOSE_CODES) {
                 // 协议不兼容 / 被禁用 / 被新连接取代：继续重连只会和服务器互相踢下线。

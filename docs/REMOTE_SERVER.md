@@ -44,6 +44,9 @@ curl http://127.0.0.1:8787/health
 | `IZUKI_HEARTBEAT_MS` | `15000` | 设备心跳间隔 |
 | `IZUKI_MAX_BATCH_DEVICES` | `100` | 单次批量上限 |
 | `IZUKI_MAX_INFLIGHT` | `4` | 下发给设备的并发窗口建议值 |
+| `IZUKI_MAX_STREAMS_PER_DEVICE` | `8` | 单设备同时允许的缩略图 + 视频流数量 |
+| `IZUKI_MAX_CONTROLLER_BUFFER_BYTES` | `2097152` | 控制器发送缓冲上限；超过后丢帧并补关键帧 |
+| `IZUKI_CONTROLLER_HEARTBEAT_MS` | `30000` | 控制器 WS ping 间隔 |
 | `IZUKI_MDNS_ENABLED` | `true` | 是否注册 `_izukijs._tcp` |
 | `IZUKI_MDNS_NAME` | `Izuki Controller` | mDNS 展示名 |
 | `IZUKI_MDNS_PORT` | `PORT` | mDNS 宣告端口（反代时通常是 443） |
@@ -124,12 +127,15 @@ Content-Type: application/json
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/health` | 健康检查，无需鉴权 |
+| GET | `/health` | 健康检查；未登录只返回状态，管理员令牌可看设备数量 |
 | POST | `/api/v1/enroll-tokens` | 创建短期配对令牌 + 配对串 |
 | POST | `/api/v1/devices` | 预发设备密钥（返回一次） |
 | POST | `/api/v1/devices/enroll` | 设备用 enroll 令牌换取密钥 |
 | GET | `/api/v1/devices` | 设备列表、在线状态、授权快照 |
 | GET | `/api/v1/devices/{id}` | 单台设备快照 |
+| PATCH | `/api/v1/devices/{id}` | 启用 / 禁用设备（`{"disabled":true}`） |
+| DELETE | `/api/v1/devices/{id}` | 删除设备并断开当前连接 |
+| POST | `/api/v1/devices/{id}/rotate-secret` | 轮换设备密钥并返回新配对码 |
 | POST | `/api/v1/devices/{id}/command` | 下发一条 JSON-RPC 方法 |
 | POST | `/api/v1/devices/{id}/tags` | 设置设备标签 |
 | POST | `/api/v1/batch` | 批量下发并聚合结果 |
@@ -151,11 +157,14 @@ curl -sS -X POST http://127.0.0.1:8787/api/v1/devices/dev_123/command \
   "ok": true,
   "device_id": "dev_123",
   "result": {"ok": true, "elapsed_ms": 21},
-  "elapsed_ms": 25
+  "elapsed_ms": 25,
+  "request_id": "srv_12",
+  "op_id": "op_..."
 }
 ```
 
 设备返回 `running + request_id` 时，原样透传；控制器可用 `system.get_result` 继续查询。
+写方法没有带 `op_id` 时服务端会自动补一个，并在响应里返回，重试时应原样复用。
 
 ### 4.2 批量
 

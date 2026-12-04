@@ -1,5 +1,8 @@
 export const PROTOCOL = "izuki-remote/1";
 
+/** 与 REMOTE_API 4.1 对齐：单条 Text / Binary 帧最大 1 MiB，额外留出信封空间。 */
+export const MAX_WS_PAYLOAD = 1_048_576 + 65_536;
+
 export type JsonRpcId = string | number;
 
 export interface JsonRpcRequest {
