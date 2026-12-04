@@ -85,7 +85,9 @@ import com.benton.izukijs.ui.settings.SettingsCategory
 import com.benton.izukijs.ui.settings.SettingsDetailScreen
 import com.benton.izukijs.ui.settings.SettingsScreen
 import com.benton.izukijs.ui.update.UpdatePromptHost
-import com.benton.izukijs.ui.remote.RemoteLinkScreen
+import com.benton.izukijs.ui.remote.RemoteConnectionScreen
+import com.benton.izukijs.ui.remote.RemoteGrantsScreen
+import com.benton.izukijs.ui.remote.RemoteOverviewScreen
 import com.benton.izukijs.ui.virtualscreen.VirtualScreenScreen
 import kotlinx.coroutines.launch
 
@@ -122,6 +124,8 @@ object Routes {
     const val AI = "ai"
     const val MCP = NotificationRoutes.MCP
     const val REMOTE = "remote"
+    const val REMOTE_CONNECTION = "remote/connection"
+    const val REMOTE_GRANTS = "remote/grants"
     const val VIRTUAL_SCREEN = "virtual_screen"
 
     // 脚本 id 来自文件名，允许 # % 空格等字符；直接拼进路由会被当作 fragment/转义符。
@@ -650,7 +654,17 @@ private fun NavGraphBuilder.developerGraph(navController: NavHostController) {
         )
     }
     composable(Routes.REMOTE) {
-        RemoteLinkScreen(onBack = { navController.popBackStack() })
+        RemoteOverviewScreen(
+            onBack = { navController.popBackStack() },
+            onOpenConnection = { navController.open(Routes.REMOTE_CONNECTION) },
+            onOpenGrants = { navController.open(Routes.REMOTE_GRANTS) },
+        )
+    }
+    composable(Routes.REMOTE_CONNECTION) {
+        RemoteConnectionScreen(onBack = { navController.popBackStack() })
+    }
+    composable(Routes.REMOTE_GRANTS) {
+        RemoteGrantsScreen(onBack = { navController.popBackStack() })
     }
     composable(Routes.VIRTUAL_SCREEN) {
         VirtualScreenScreen(

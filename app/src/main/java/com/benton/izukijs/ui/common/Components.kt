@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -118,6 +117,7 @@ fun LabeledField(
     placeholder: String = "",
     keyboardType: KeyboardType = KeyboardType.Text,
     commitOnBlur: Boolean = false,
+    onDraftChange: ((String) -> Unit)? = null,
     onChange: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf(value) }
@@ -141,6 +141,7 @@ fun LabeledField(
         value = text,
         onValueChange = { input ->
             text = input
+            onDraftChange?.invoke(input)
             if (!commitOnBlur) onChange(input)
         },
         label = { Text(label) },
@@ -368,7 +369,6 @@ fun SwitchRow(
     modifier: Modifier = Modifier,
     description: String? = null,
     enabled: Boolean = true,
-    trailing: (@Composable () -> Unit)? = null,
     onChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -396,10 +396,6 @@ fun SwitchRow(
                 )
             }
         }
-        if (trailing != null) {
-            Spacer(Modifier.width(4.dp))
-            trailing()
-        }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }
@@ -411,7 +407,6 @@ fun StatusRow(
     value: String,
     modifier: Modifier = Modifier,
     valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -419,10 +414,6 @@ fun StatusRow(
     ) {
         Text(label, modifier = Modifier.weight(1f))
         Text(value, color = valueColor)
-        if (trailing != null) {
-            Spacer(Modifier.width(4.dp))
-            trailing()
-        }
     }
 }
 
