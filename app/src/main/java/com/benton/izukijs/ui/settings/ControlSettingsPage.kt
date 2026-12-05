@@ -1,11 +1,17 @@
 package com.benton.izukijs.ui.settings
 
-import com.benton.izukijs.ui.common.SectionGap
+import android.os.Build
+import android.view.InputDevice
+import android.view.MotionEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -13,19 +19,35 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.benton.izukijs.R
 import com.benton.izukijs.controller.ControllerSettings
+import com.benton.izukijs.controller.usb.UsbOtgManager.Companion.USB_OTG_PID
+import com.benton.izukijs.controller.usb.UsbOtgManager.Companion.USB_OTG_VID
+import com.benton.izukijs.controller.usb.UsbOtgStatus
 import com.benton.izukijs.model.Capability
 import com.benton.izukijs.model.CapabilityGroup
 import com.benton.izukijs.model.ControlMode
 import com.benton.izukijs.ui.common.ChipFlow
 import com.benton.izukijs.ui.common.SectionCard
+import com.benton.izukijs.ui.common.SectionGap
+import com.benton.izukijs.ui.common.UsbOtgConnectionStatus
 import com.benton.izukijs.ui.common.localizedName
 import com.benton.izukijs.ui.appViewModel
 
@@ -68,6 +90,14 @@ internal fun ControlSettings(onOpenSetup: () -> Unit = {}) {
         availableModes = operateModes,
         selectedMode = controllerSettings.operateMode,
         onSelect = { saveController(controllerSettings.copy(operateMode = it)) },
+    )
+
+    Spacer(Modifier.height(SectionGap))
+    ClickRoutingCard(
+        status = ui.usbOtgStatus,
+        clickEnabled = controllerSettings.usbOtgClick,
+        onClickEnabledChange = viewModel::setUsbOtgClick,
+        onOpenSetup = onOpenSetup,
     )
 
     val choiceCapabilities = Capability.entries.filter { capability ->
@@ -167,6 +197,102 @@ internal fun ControlSettings(onOpenSetup: () -> Unit = {}) {
         }
     }
 
+}
+
+@Composable
+private fun ClickRoutingCard(
+    status: UsbOtgStatus,
+    clickEnabled: Boolean,
+    onClickEnabledChange: (Boolean) -> Unit,
+    onOpenSetup: () -> Unit,
+) {
+    SectionCard(stringResource(R.string.ctrl_click_routing_title)) {
+        ChipFlow {
+            FilterChip(
+                selected = !clickEnabled,
+                onClick = { onClickEnabledChange(false) },
+                label = { Text(stringResource(R.string.ctrl_click_routing_follow)) },
+            )
+            FilterChip(
+                selected = clickEnabled,
+                onClick = { onClickEnabledChange(true) },
+                label = { Text(stringResource(R.string.ctrl_click_routing_usb_only)) },
+            )
+        }
+        UsbOtgConnectionStatus(status)
+        if (clickEnabled && status == UsbOtgStatus.READY) {
+            Spacer(Modifier.height(8.dp))
+            UsbOtgTouchTarget()
+        }
+        TextButton(onClick = onOpenSetup) {
+            Text(stringResource(R.string.ctrl_usb_otg_manage))
+        }
+        Text(
+            stringResource(R.string.ctrl_usb_otg_description),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun UsbOtgTouchTarget() {
+    var touchCount by remember { mutableIntStateOf(0) }
+    var targetSize by remember { mutableStateOf(IntSize.Zero) }
+    var activeTouch by remember { mutableStateOf<Pair<Int, Long>?>(null) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.medium)
+            .onSizeChanged { targetSize = it }
+            .pointerInteropFilter { event ->
+                val device = event.device
+                val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    (event.flags and MotionEvent.FLAG_CANCELED) != 0
+                val validTouch = !canceled && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) &&
+                    device?.vendorId == USB_OTG_VID && device.productId == USB_OTG_PID &&
+                    event.pointerCount == 1 && event.x >= 0f && event.x < targetSize.width &&
+                    event.y >= 0f && event.y < targetSize.height
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        activeTouch = if (validTouch) event.deviceId to event.downTime else null
+                        validTouch
+                    }
+                    MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                        val started = activeTouch
+                        val matches = validTouch && started != null &&
+                            started.first == event.deviceId && started.second == event.downTime
+                        if (event.actionMasked == MotionEvent.ACTION_UP && matches) touchCount++
+                        if (!matches || event.actionMasked == MotionEvent.ACTION_UP) activeTouch = null
+                        true
+                    }
+                    else -> {
+                        activeTouch = null
+                        true
+                    }
+                }
+            }
+            .padding(8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            stringResource(R.string.ctrl_usb_otg_target),
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        stringResource(R.string.ctrl_usb_otg_touch_count, touchCount),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /**

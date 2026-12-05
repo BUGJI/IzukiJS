@@ -1,6 +1,7 @@
 package com.benton.izukijs.ui.run
 
 import androidx.lifecycle.viewModelScope
+import com.benton.izukijs.controller.usb.UsbOtgStatus
 import com.benton.izukijs.di.AppContainer
 import com.benton.izukijs.model.ControlMode
 import com.benton.izukijs.model.RecentRun
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
 /** 运行页的完整 UI 状态。 */
 data class RunUiState(
     val readyModes: Set<ControlMode> = emptySet(),
+    val usbOtgReady: Boolean = false,
     val screenCaptureActive: Boolean = false,
     val running: Boolean = false,
     val runningScript: String? = null,
@@ -56,6 +58,9 @@ class RunViewModel(container: AppContainer) : ScriptLaunchViewModel(container) {
         container.controllerManager.effectiveReadyModes.collectInto { state, value ->
             state.copy(readyModes = value)
         }
+        combine(container.controllerSettingsRepository.settings, container.control.usbOtg.status) { settings, status ->
+            settings.usbOtgClick && status == UsbOtgStatus.READY
+        }.collectInto { state, value -> state.copy(usbOtgReady = value) }
         container.screenCapture.active.collectInto { state, value ->
             state.copy(screenCaptureActive = value)
         }

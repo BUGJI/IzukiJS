@@ -10,6 +10,7 @@ import com.benton.izukijs.controller.GestureStroke
 import com.benton.izukijs.controller.ImeStateProbe
 import com.benton.izukijs.controller.TextInputMethod
 import com.benton.izukijs.controller.record.RecordingSuppression
+import com.benton.izukijs.controller.usb.UsbOtgManager
 import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.model.Capability
 import com.benton.izukijs.model.ControlMode
@@ -30,6 +31,8 @@ class InputApi(
     private val controllers: ControllerManager,
     private val logBus: LogBus,
     private val virtualScreen: VirtualScreenManager? = null,
+    private val usbOtg: UsbOtgManager? = null,
+    private val usbClickEnabled: () -> Boolean = { false },
 ) {
 
     private fun gestureController(): DeviceController? =
@@ -58,6 +61,7 @@ class InputApi(
     @JavascriptInterface
     fun click(x: Double, y: Double): Boolean {
         consecutiveBacks = 0
+        if (usbClickEnabled()) return usbClick(x, y)
         val controller = gestureController()
         val ok = controller?.let {
             withoutOverlayOnMainDisplay { it.click(x.toFloat(), y.toFloat()) }
@@ -69,11 +73,25 @@ class InputApi(
     /** 显式点击主屏；用于虚拟屏目标激活时的 `target=main`。 */
     fun clickOnMainDisplay(x: Double, y: Double): Boolean {
         consecutiveBacks = 0
+        if (usbClickEnabled()) return usbClick(x, y)
         val controller = mainDisplayController()
         val ok = controller?.let {
             OverlayCoordinator.withoutOverlay { injectOnMainDisplay(it, x.toFloat(), y.toFloat()) }
         } ?: false
         logBus.debug("点击主屏 (${x.toInt()}, ${y.toInt()})${controller.resultTag(ok)}")
+        return ok
+    }
+
+    internal fun isUsbOtgReady(): Boolean =
+        usbClickEnabled() && controllers.targetDisplayId == null && usbOtg?.canTap() == true
+
+    private fun usbClick(x: Double, y: Double): Boolean {
+        val ok = if (isUsbOtgReady()) {
+            OverlayCoordinator.withoutOverlay {
+                usbOtg?.tap(x, y) { usbClickEnabled() && controllers.targetDisplayId == null } == true
+            }
+        } else false
+        logBus.debug(if (ok) "USB OTG 点击：板端已发送" else "USB OTG 点击：未确认发送，不回退其他后端")
         return ok
     }
 

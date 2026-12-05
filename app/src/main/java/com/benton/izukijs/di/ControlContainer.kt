@@ -6,6 +6,7 @@ import com.benton.izukijs.controller.adb.AdbManager
 import com.benton.izukijs.controller.hid.HidManager
 import com.benton.izukijs.controller.root.RootManager
 import com.benton.izukijs.controller.shizuku.ShizukuManager
+import com.benton.izukijs.controller.usb.UsbOtgManager
 import com.benton.izukijs.ocr.OcrProcessor
 import com.benton.izukijs.privileged.PrivilegedUnlockClient
 import com.benton.izukijs.service.ScreenCapture
@@ -68,6 +69,8 @@ class ControlContainer(
     val rootManager = RootManager(application, controllerManager, core.logBus, core.appScope)
 
     val hidManager = HidManager(application, controllerManager, core.logBus, core.appScope)
+
+    val usbOtg = UsbOtgManager(application)
 
     val adbManager = AdbManager(application, controllerManager, core.logBus, core.appScope)
 }

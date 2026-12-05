@@ -10,6 +10,7 @@ import com.benton.izukijs.controller.record.RecordingReader
 import com.benton.izukijs.controller.record.RecordingScriptExporter
 import com.benton.izukijs.controller.record.RecordingValidation
 import com.benton.izukijs.controller.record.RecordingValidator
+import com.benton.izukijs.controller.usb.UsbOtgStatus
 import com.benton.izukijs.data.AppearanceSettings
 import com.benton.izukijs.data.EditorSettings
 import com.benton.izukijs.data.UnlockSettings
@@ -52,6 +53,7 @@ import kotlinx.coroutines.withContext
 data class SettingsUiState(
     val controllerSettings: ControllerSettings = ControllerSettings(),
     val readyModes: Set<ControlMode> = emptySet(),
+    val usbOtgStatus: UsbOtgStatus = UsbOtgStatus.DISCONNECTED,
     val ocrConfig: OcrConfig = OcrConfig(),
     val captureSettings: CaptureSettings = CaptureSettings(),
     val logSettings: LogSettings = LogSettings(),
@@ -97,6 +99,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         }
         container.controllerManager.effectiveReadyModes.collectInto { state, value ->
             state.copy(readyModes = value)
+        }
+        container.control.usbOtg.status.collectInto { state, value ->
+            state.copy(usbOtgStatus = value)
         }
         container.ocrConfigRepository.config.collectInto { state, value ->
             state.copy(ocrConfig = value)
@@ -184,6 +189,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun saveAppearance(value: AppearanceSettings) = container.appearanceRepository.save(value)
 
     fun saveController(value: ControllerSettings) = container.controllerSettingsRepository.save(value)
+
+    fun setUsbOtgClick(enabled: Boolean) {
+        val repository = container.controllerSettingsRepository
+        saveController(repository.current().copy(usbOtgClick = enabled))
+    }
 
     fun saveOcr(value: OcrConfig) = container.ocrConfigRepository.save(value)
 

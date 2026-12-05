@@ -67,7 +67,7 @@
 
 | 函数 | 说明 |
 |---|---|
-| `click(x, y)` | 点击绝对坐标 |
+| `click(x, y)` | 点击绝对坐标；开启 USB OTG 点击后仅走 USB |
 | `longClick(x, y, ms)` | 长按 |
 | `swipe(x1, y1, x2, y2, ms)` | 滑动 |
 | `gesture(strokes)` | 复杂轨迹：曲线 / 多段 / 多指 / 按住停顿（见下） |
@@ -87,6 +87,9 @@
 > 全局动作没有可靠命令，会返回 `false` 而不是猜测按键。
 >
 > 底层由控制模式提供：无障碍 / Shizuku / 无线调试 / Root / 蓝牙 HID。具体能力见「控制模式」。
+> 开启 [USB OTG 点击](CONTROL_MODES.md#usb-otg-点击) 时，`click(x, y)` 仅支持亮屏且处于默认竖屏方向的主屏，
+> 虚拟屏、旋转、未就绪或发送失败返回 `false`，不回退其他后端。`true` 只表示板端确认已发送 HID 报告，
+> 不证明 Android 收到了输入。长按、滑动、其他手势和蓝牙 HID 的现有路径不变。
 >
 > Shell 后端的 `input text` 只要命令下发成功就返回 0，**不代表文字真的进入了输入框**。
 > 需要确认时用 `inputInfo()`；无障碍后端可直接判断可编辑焦点，虚拟屏则通过输入前后画面变化辅助判断。
@@ -936,6 +939,7 @@ var merged = ocr.dedupeLines(allLines.concat(page.lines), { window: 30 });
 | 方法 | 说明 |
 |---|---|
 | `permissions.accessibility()` / `permissions.shizuku()` / `permissions.adb()` / `permissions.root()` / `permissions.hid()` | 控制模式是否就绪 |
+| `permissions.usbOtg()` | USB OTG 坐标点击当前是否可用：已启用开关、USB 会话与匹配的触屏输入就绪，且目标是亮屏的默认竖屏主屏 |
 | `permissions.overlay()` | 悬浮窗权限 |
 | `permissions.screenCapture()` | 持续录屏是否开启 |
 | `permissions.notifications()` / `permissions.bluetooth()` | 通知总开关（含 Android 13+ 运行时权限）/ 蓝牙权限 |

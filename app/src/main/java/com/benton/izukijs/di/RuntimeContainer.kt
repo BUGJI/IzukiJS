@@ -75,6 +75,8 @@ class RuntimeContainer(
             },
             virtualScreen = control.virtualScreenManager,
             recordingHooks = recordingHooks,
+            usbOtg = control.usbOtg,
+            usbClickEnabled = { core.controllerSettingsRepository.current().usbOtgClick },
         )
     }
 

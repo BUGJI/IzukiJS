@@ -45,6 +45,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.benton.izukijs.R
+import com.benton.izukijs.controller.usb.UsbOtgStatus
 import com.benton.izukijs.core.net.HttpSettings
 import com.benton.izukijs.core.permission.LocalNetworkPermission
 import com.benton.izukijs.core.permission.SystemPermissionChecks
@@ -96,6 +97,10 @@ fun PermissionScreen(
     val container = rememberAppContainer()
     val readyModes by container.controllerManager.effectiveReadyModes.collectAsStateWithLifecycle()
     val screenCaptureActive by container.screenCapture.active.collectAsStateWithLifecycle()
+    val usbOtg = container.control.usbOtg
+    val usbOtgStatus by usbOtg.status.collectAsStateWithLifecycle()
+    val controllerSettingsRepository = container.controllerSettingsRepository
+    val controllerSettings by controllerSettingsRepository.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = LocalSnackbarController.current
@@ -216,12 +221,15 @@ fun PermissionScreen(
 
     // 任一读取 / 操作后端就绪即视为该维度已授权。
     val readReady = screenCaptureActive || accessibilityReady || shizukuReady || adbReady || rootReady
-    val operateReady = hidReady || accessibilityReady || shizukuReady || adbReady || rootReady
+    val usbOtgReady = controllerSettings.usbOtgClick && usbOtgStatus == UsbOtgStatus.READY
+    val operateReady = hidReady || usbOtgReady || accessibilityReady || shizukuReady || adbReady || rootReady
 
     val state = PermissionUiState(
         screenCaptureActive = screenCaptureActive,
         hidReady = hidReady,
         hidFirmware = hidFirmware,
+        usbOtgStatus = usbOtgStatus,
+        usbOtgClick = controllerSettings.usbOtgClick,
         accessibilityReady = accessibilityReady,
         shizukuReady = shizukuReady,
         shizukuRunning = shizukuRunning,
@@ -261,6 +269,11 @@ fun PermissionScreen(
         },
         openHid = onOpenHid,
         revokeHid = { pendingRevoke = RevokeTarget.HID },
+        connectUsbOtg = usbOtg::connect,
+        disconnectUsbOtg = usbOtg::disconnect,
+        setUsbOtgClick = { enabled ->
+            controllerSettingsRepository.save(controllerSettingsRepository.current().copy(usbOtgClick = enabled))
+        },
         openAccessibilitySettings = {
             openSystemSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         },
@@ -430,6 +443,8 @@ fun PermissionScreen(
 
                         PermissionGroup.OPERATE -> {
                             HidCard(state, actions)
+                            Spacer(Modifier.height(12.dp))
+                            UsbOtgPermissionCard(state, actions)
                             Spacer(Modifier.height(12.dp))
                             AccessibilityCard(state, actions)
                             Spacer(Modifier.height(12.dp))
