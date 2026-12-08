@@ -117,6 +117,7 @@ fun LabeledField(
     placeholder: String = "",
     keyboardType: KeyboardType = KeyboardType.Text,
     commitOnBlur: Boolean = false,
+    onDraftChange: ((String) -> Unit)? = null,
     onChange: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf(value) }
@@ -140,6 +141,7 @@ fun LabeledField(
         value = text,
         onValueChange = { input ->
             text = input
+            onDraftChange?.invoke(input)
             if (!commitOnBlur) onChange(input)
         },
         label = { Text(label) },

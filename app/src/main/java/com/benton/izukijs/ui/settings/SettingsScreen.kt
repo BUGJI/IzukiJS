@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Folder
@@ -60,6 +61,7 @@ import com.benton.izukijs.update.UpdateState
 import com.benton.izukijs.ui.common.IzukiPageScaffold
 import com.benton.izukijs.ui.common.PageColumn
 import com.benton.izukijs.ui.common.localizedName
+import com.benton.izukijs.ui.rememberAppContainer
 import com.benton.izukijs.ui.appViewModel
 
 /** 设置分组。key 用于二级页面路由参数。 */
@@ -94,10 +96,19 @@ fun SettingsScreen(
     onOpenCategory: (SettingsCategory) -> Unit = {},
     onOpenAi: () -> Unit = {},
     onOpenMcp: () -> Unit = {},
+    onOpenRemote: () -> Unit = {},
     onOpenSetup: () -> Unit = {},
 ) {
     val viewModel: SettingsViewModel = appViewModel { SettingsViewModel(it) }
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val container = rememberAppContainer()
+    val remoteConfig by container.remoteConfigRepository.config.collectAsStateWithLifecycle()
+    val remoteStatus by container.remoteLinkManager.status.collectAsStateWithLifecycle()
+    val developerUnlocked = ui.developerSettings.unlocked
+    val showRemoteFallback = RemoteEntryVisibility.showFallbackInSettings(
+        unlocked = developerUnlocked,
+        remoteEnabled = remoteConfig.enabled,
+    )
     var query by rememberSaveable { mutableStateOf("") }
 
     IzukiPageScaffold(
@@ -116,14 +127,18 @@ fun SettingsScreen(
             Spacer(Modifier.height(SectionGap))
             if (query.isNotBlank()) {
                 val needle = query.trim()
-                val developerTitle = stringResource(R.string.settings_developer)
                 val results = settingsSearchEntries(
                     onOpenCategory = onOpenCategory,
                     onOpenAi = onOpenAi,
                     onOpenMcp = onOpenMcp,
+                    onOpenRemote = onOpenRemote,
+                    includeRemote = RemoteEntryVisibility.isSearchable(
+                        unlocked = developerUnlocked,
+                        remoteEnabled = remoteConfig.enabled,
+                    ),
                     onOpenSetup = onOpenSetup,
                 ).filter {
-                    (ui.developerSettings.unlocked || it.title != developerTitle) &&
+                    (!it.requiresDeveloperUnlock || developerUnlocked) &&
                         (it.title.contains(needle, ignoreCase = true) ||
                             it.keywords.contains(needle, ignoreCase = true))
                 }
@@ -246,6 +261,22 @@ fun SettingsScreen(
                         stringResource(R.string.settings_mcp_summary_stopped)
                     },
                 ) { onOpenMcp() }
+                // 远程入口收拢到「设置 → 调试」；只有远程已启用却未解锁开发者选项时，
+                // 才在这里保留降级入口，避免用户无法查看状态或关闭后台连接。
+                if (showRemoteFallback) {
+                    CategoryRow(
+                        icon = Icons.Filled.Cloud,
+                        title = stringResource(R.string.settings_remote_link),
+                        summary = if (remoteStatus.isConnected) {
+                            stringResource(
+                                R.string.settings_remote_summary_on,
+                                remoteStatus.serverUrl,
+                            )
+                        } else {
+                            stringResource(R.string.settings_remote_summary_waiting)
+                        },
+                    ) { onOpenRemote() }
+                }
             }
             Spacer(Modifier.height(SectionGap))
             CategoryGroup(stringResource(R.string.settings_group_security)) {
@@ -332,6 +363,7 @@ private data class SettingsSearchEntry(
     val title: String,
     val keywords: String,
     val icon: ImageVector,
+    val requiresDeveloperUnlock: Boolean = false,
     val open: () -> Unit,
 )
 
@@ -340,6 +372,8 @@ private fun settingsSearchEntries(
     onOpenCategory: (SettingsCategory) -> Unit,
     onOpenAi: () -> Unit,
     onOpenMcp: () -> Unit,
+    onOpenRemote: () -> Unit,
+    includeRemote: Boolean,
     onOpenSetup: () -> Unit,
 ): List<SettingsSearchEntry> = listOf(
     SettingsSearchEntry(
@@ -466,6 +500,7 @@ private fun settingsSearchEntries(
         stringResource(R.string.settings_developer),
         "开发者 调试 developer debug",
         Icons.Filled.Build,
+        requiresDeveloperUnlock = true,
     ) { onOpenCategory(SettingsCategory.DEVELOPER) },
     SettingsSearchEntry(
         stringResource(R.string.settings_about),
@@ -487,7 +522,17 @@ private fun settingsSearchEntries(
         "权限 授权 能力 permission grant capability",
         Icons.Filled.Lock,
     ) { onOpenSetup() },
-)
+) + if (includeRemote) {
+    listOf(
+        SettingsSearchEntry(
+            stringResource(R.string.settings_remote_link),
+            "远程 控制 批量 控制器 remote control batch controller",
+            Icons.Filled.Cloud,
+        ) { onOpenRemote() },
+    )
+} else {
+    emptyList()
+}
 
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -497,6 +542,7 @@ fun SettingsDetailScreen(
     onBack: () -> Unit = {},
     onOpenSetup: () -> Unit = {},
     onOpenMcp: () -> Unit = {},
+    onOpenRemote: () -> Unit = {},
     onOpenRecordingDetail: (String) -> Unit = {},
     onOpenChannelEditor: (String?) -> Unit = {},
 ) {
@@ -524,7 +570,10 @@ fun SettingsDetailScreen(
             SettingsCategory.LOG -> StorageSettings()
             SettingsCategory.RECORD -> RecordingSettingsPage(onOpenDetail = onOpenRecordingDetail)
             SettingsCategory.BACKUP -> BackupSettingsScreen()
-            SettingsCategory.DEVELOPER -> DeveloperSettings(onBack = onBack)
+            SettingsCategory.DEVELOPER -> DeveloperSettings(
+                onBack = onBack,
+                onOpenRemote = onOpenRemote,
+            )
             SettingsCategory.ABOUT -> AboutSettings()
             null -> Text(
                 stringResource(R.string.settings_unknown_category),
@@ -539,7 +588,7 @@ fun SettingsDetailScreen(
  * 参照 LSPosed Manager 的设置列表，避免细线在深色卡片上形成明显「隔断」。
  */
 @Composable
-private fun CategoryGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun CategoryGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (title != null) {
             Text(
@@ -570,7 +619,7 @@ private fun CategoryRow(title: String, summary: String, onClick: () -> Unit) =
     CategoryRow(icon = null, title = title, summary = summary, onClick = onClick)
 
 @Composable
-private fun CategoryRow(
+internal fun CategoryRow(
     icon: ImageVector?,
     title: String,
     summary: String,

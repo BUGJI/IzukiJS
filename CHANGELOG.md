@@ -9,12 +9,54 @@
 
 ### 新增
 
+- 新增 [docs/REMOTE_API.md](docs/REMOTE_API.md)：设备主动外连的远程控制协议契约，
+  覆盖配对鉴权、控制 / 脚本 / 配置 / 文件 / 投屏接口、批量控制与安全模型。
+- 新增「设置 → 远程控制」基础框架：服务器地址 / 设备身份、授权预设、`wss` 长连接、
+  指数退避重连与前台服务保活；控制面、文件与投屏方法仍在实现中。
+- 新增「一键全部授权」：批量场景下快速授予全部远程能力；弹窗逐条列出高危项并要求
+  勾选风险确认，服务器无法远程请求或提权，可一键收回全部授权。
+- 远程配置新增 `remote` 备份段（不含设备密钥 / 恢复令牌）。
+- 远程控制面接入：`tool.call` 直通 MCP 工具，新增 `observe.*` / `input.*` /
+  `app.*` / `session.*` 原生方法；与 MCP 共用单线程设备队列，写操作支持 `op_id`
+  幂等，超过同步窗口返回 `running + request_id`，并可订阅运行完成事件。
+  文件、设置、电源与投屏方法仍在实现中。
+- 远程设置管理接入：`settings.schema/get/set/reset/export/import/action` 从配置备份
+  注册表派生，密钥只返回 `***`、回写掩码保持原值；高危设置需要 `settings.dangerous`，
+  导入 / 重置 / 轮换令牌 / 清凭据等通过通知栏本地确认。远程不能修改远程连接自身配置。
+- 远程文件管理接入：`file.*` 支持 app / scripts / projects / sdcard 作用域、
+  目录浏览、读写、复制 / 移动 / 删除，以及 64 KiB 二进制分块上传下载与 ack 窗口；
+  路径经 canonicalPath 防越界与符号链接逃逸，凭据 / 配置 / 审计文件默认拒绝。
+  APK 安装 / 卸载通过 Shell 执行，需要 `app.dangerous`。
+- 远程投屏接入：缩略图墙按 1~4 fps 抓帧并 JPEG 编码，走 `THUMBNAIL` 二进制帧；
+  选中设备可按需开 H.264（默认 720p / 15fps / 2 Mbps），MediaCodec ByteBuffer 编码，
+  不替换 MediaProjection 的 VirtualDisplay，因此流期间截图 / OCR / 虚拟屏仍可用。
+  视频按 ack 窗口丢帧，支持主动请求关键帧。
+- 新增 `server/` Node/TypeScript 控制器参考实现：设备主动 WS 网关、enroll 配对、
+  控制器 REST/WebSocket、批量命令、mDNS 发现、配对码生成与审计；附带 Dockerfile、
+  Compose 和冒烟脚本。部署与接口见 [docs/REMOTE_SERVER.md](docs/REMOTE_SERVER.md)。
+- 远程配对增强：支持 JSON / `IZUKI1:` 压缩串 / `izukijs://pair` 深链导入、相机扫码、
+  enroll 短期令牌换取设备密钥，以及局域网 mDNS 发现控制器。高危 / 全量授权仍需本地
+  勾选确认；网络切换时取消退避立即重连。
+- `RemoteLinkManager` 注册默认网络回调：网络断开关闭旧 socket，新网络可用时立即重连。
+
 ### 变更
+
+- 远程控制页拆分为「概览 / 连接与配对 / 远程授权」三页：概览只保留连接状态、设备身份与
+  入口；扫码 / 粘贴 / 局域网发现与手动 `wss` 地址、enroll 令牌集中到连接页，发布版对
+  mDNS 发现的明文 `ws://` 直接标注并禁用；授权按能力分组、高危组默认折叠。
+- 新增 OkHttp 依赖，用于远程控制的 `wss` 连接、TLS 与心跳，避免手写安全敏感的
+  WebSocket 协议栈。
+- 远程控制入口收拢到「设置 → 调试」：普通设置与搜索不再显示，需先解锁开发者选项；
+  远程已启用但开发者选项未解锁时，仍在扩展分组保留降级入口，避免无法查看状态或关闭
+  后台连接。
 
 - 构建：`compileSdk` 升到 37.1（Compose 1.13 / BOM 2026.11.01 的 AAR 元数据要求），
   CI 与构建文档同步改用 `platforms;android-37.1`。
 
 ### 修复
+
+- 远程连接在旧 socket 的 `onClosed` / `onFailure` 回调中增加 generation 校验，避免被
+  服务器以 `4404` 取代的旧连接把已经建立的新连接置为 `desired=false` 并取消新投屏流。
 
 ## [1.2.7] - 2026-11-20
 

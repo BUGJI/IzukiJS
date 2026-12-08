@@ -32,6 +32,12 @@ ge_v.txt
 /*.patch
 /debug/
 /scratch/
+
+# Node/TypeScript 控制器参考实现
+/server/node_modules/
+/server/dist/
+/server/data/
+/server/.env
 # 仍允许常见的根目录项目配置，避免被上面的通配误伤
 !/package.json
 !/package-lock.json

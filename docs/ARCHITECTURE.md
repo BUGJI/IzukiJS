@@ -24,7 +24,7 @@ QuickJS 执行 JavaScript 脚本。整体不是严格 Clean Architecture，而�
 ├──────────────────────────────────────────────────────────────┤
 │ virtualscreen/ privileged/  后台虚拟屏与 Shizuku UserService   │
 ├──────────────────────────────────────────────────────────────┤
-│ ai/ mcp/ notification/  AI Agent、MCP 服务、通知与推送          │
+│ ai/ mcp/ remote/ notification/  AI Agent、MCP、远程控制、通知   │
 ├──────────────────────────────────────────────────────────────┤
 │ data/ core/ model/ security/ backup/ developer/ i18n/         │
 │   仓库、日志、性能、权限、偏好、加密、备份、开发者调优          │
@@ -55,6 +55,7 @@ QuickJS 执行 JavaScript 脚本。整体不是严格 Clean Architecture，而�
 | `flow/` | 多脚本串行编排 | `FlowRunner`、`FlowPlanner`、`FlowManager` |
 | `i18n/` | 中英文语言切换与 Context 包装 | `LanguagePreferences`、`LanguageRepository` |
 | `mcp/` | MCP 服务生命周期、HTTP 传输、JSON-RPC、资源与工具 | `McpServerController`、`McpHttpHandler`、`McpProtocolHandler`、`McpToolRegistry` |
+| `remote/` | 设备主动外连、授权预设、握手与重连状态机、远程日志 | `RemoteLinkManager`、`RemoteGrant`、`RemoteConfigRepository`、`RemoteProtocol` |
 | `model/` | 纯数据模型与枚举 | `ControlMode`、`Capability`、`RunMode`、`EnvText` |
 | `notification/` | 本地通知与远程推送渠道、签名、加密 | `NotificationDispatcher`、`NotifyCrypto`、`HttpTransport` |
 | `ocr/` | 本地 MLKit 与在线 OCR 路由、行聚合 | `OcrProcessor`、`LocalOcrEngine`、`OnlineOcrEngine` |
@@ -82,14 +83,14 @@ QuickJS 执行 JavaScript 脚本。整体不是严格 Clean Architecture，而�
    - 启动定时、编排、订阅重注册与自动更新检查；
    - 把持久化的控制偏好实时同步到 `ControllerManager`。
 2. `MainActivity` 负责 Compose 入口、主题、语言包装、PiP 和 MCP 前台服务恢复。
-3. 依赖图按方向拆成四张：`CoreContainer`（作用域 / 日志 / 仓库）→ `ControlContainer`
+3. 依赖图按方向拆成五张：`CoreContainer`（作用域 / 日志 / 仓库）→ `ControlContainer`
    （控制后端 / 截图 / 解锁 / 虚拟屏）→ `RuntimeContainer`（执行 / 录制 / 定时 / 流程 / 订阅）
-   → `McpContainer`。`AppContainer` 只保留兼容属性名，新代码优先使用
-   `container.core` / `container.control` / `container.runtime`。
+   → `McpContainer` / `RemoteContainer`。`AppContainer` 只保留兼容属性名，新代码优先使用
+   `container.core` / `container.control` / `container.runtime` / `container.remote`。
 
 新增全局单例时放入对应具名图：仓库与设置进 `CoreContainer`，控制能力进
-`ControlContainer`，执行链路进 `RuntimeContainer`，仅 MCP 使用的进 `McpContainer`；
-`AppContainer` 不再新增字段。
+`ControlContainer`，执行链路进 `RuntimeContainer`，仅 MCP 使用的进 `McpContainer`，
+仅远程连接使用的进 `RemoteContainer`；`AppContainer` 不再新增字段。
 
 ## 控制抽象与能力协商
 
@@ -245,6 +246,51 @@ McpServerService（前台服务保活）
 - 安全护栏在 `AgentTools.dispatch()` 统一处理，`batch` 内嵌动作也无法绕过。
 - 协议、工具清单、客户端配置与排障见 [MCP.md](MCP.md)。
 
+## 远程控制（主动外连）
+
+```text
+RemoteLinkService（前台服务保活）
+  └─ RemoteLinkManager（状态机、退避重连、配置变更重连）
+       └─ OkHttp WebSocket（wss，设备主动连出）
+            ├─ hello / welcome / system.ping
+            ├─ 事件通知（运行结果、日志、授权变化）
+            └─ 二进制帧（投屏 / 文件，后续阶段）
+```
+
+- 设备只保存服务器地址、设备 id、加密后的 `device_secret` 与 grant；不保存设备组、任务、
+  重试策略，批量编排全部在服务端。
+- grant 只在 `hello` 中上报；本地授权变化后主动断线重连，确保服务器立即看到收紧 / 放开。
+- **一键全部授权** 是设备本地动作：列出高危能力、勾选风险确认后才写入 `full` 预设；
+  远程协议没有对应方法，服务器不能请求或提权。
+- 配置持久化在 `izukijs_remote`，`deviceSecret` / `resumeToken` 不参与配置备份。
+- 连接失败按 1s→60s 指数退避；`4401` 握手超时、`4403` 禁用、`4404` 被取代等关闭码
+  在 `docs/REMOTE_API.md` 中定义。
+- 传输层使用 OkHttp（TLS + WebSocket + 心跳）；`RemoteDispatcher` 复用
+  `DeviceApiBundle` / `McpToolRegistry` / `AgentTools`，不另写一套设备语义。
+- MCP 与远程共用 `core/DeviceOperationQueue` 的单线程队列；停止 MCP 不会关闭队列。
+- 控制面支持 `tool.call`、`observe.*`、`input.*`、`app.launch/open_url/info/list/stop`、
+  `session.*`；超过 20 秒返回 `running + request_id`，结果登记在 `OperationRegistry`，
+  写操作按 `op_id` 做 60 秒幂等。
+- 设置面 `RemoteSettingsService` 从 `McpContainer.configBackupManager` 的 section 注册表
+  派生 schema / get / set / reset / export / import；密钥统一返回 `***`，回写 `***` 表示
+  保持原值。`high` / `critical` 要求 `settings.dangerous`，`critical` 通过
+  `RemoteConfirmationManager` 发通知，由 `RemoteConfirmReceiver` 回传允许 / 拒绝。
+  远程连接自身配置（`remote` section）禁止远程修改。
+- 文件面 `RemoteFileService` 支持 `app/scripts/projects/sdcard` 作用域：小文件走
+  JSON/base64，大文件走 64 KiB 二进制分块（上传设备 ack、下载服务端 ack 窗口）。
+  `RemotePathGuard` 用 canonicalPath 阻止 `..` / 符号链接逃逸，并拒绝凭据、配置、
+  审计文件；`files.write` 写入 `scripts/projects` 还要求 `scripts` 授权。
+  APK 安装 / 卸载通过 Shell（`pm install` / `pm uninstall`）执行，要求 `app.dangerous`。
+- 配对：`RemoteProvisioningCodec` 支持 JSON / `IZUKI1:` 压缩串 / `izukijs://pair` 深链接；
+  `RemoteEnrollClient` 走 HTTPS enroll 换取设备密钥；`RemoteServerDiscovery` 用 NSD
+  发现 `_izukijs._tcp`。`RemoteLinkManager` 注册默认网络回调，网络切换时取消退避并
+  立即重连。
+- 投屏面 `RemoteStreamService`：缩略图按 fps 调 `captureProvider` 抓帧、缩放 JPEG 后走
+  `THUMBNAIL` 二进制帧；H.264 用 MediaCodec ByteBuffer 把 Bitmap 转 I420 编码，
+  不替换 `MediaProjection` 的 VirtualDisplay，因此流期间截图 / OCR / 虚拟屏仍可用。
+  视频未 ack 超过窗口会丢帧，`stream.ack` 在读取线程处理。
+- 电源仍待接入。
+
 ## 自动化与通知
 
 | 模块 | 说明 |
@@ -294,6 +340,7 @@ SharedPreferences（名称即文件）：
 | `izukijs_ocr` | OCR 路由与在线服务商 |
 | `izukijs_http` | 脚本网络开关与域名白名单 |
 | `izukijs_mcp` | MCP 端口、绑定、令牌、工具开关 |
+| `izukijs_remote` | 远程服务器地址、设备 id、加密设备密钥、grant 预设 |
 | `izukijs_notification` | 通知渠道与过滤 |
 | `izukijs_unlock` | 解锁方式与凭据（值经 Keystore 加密） |
 | `izukijs_virtual_screen` | 运行模式与虚拟屏分辨率 |
@@ -319,6 +366,8 @@ SharedPreferences（名称即文件）：
   准备阶段不阻塞主线程。
 - 日志落盘：`LogFileStore` 单线程调度器串行写入，窗口聚合减少 IO。
 - MCP：工具在单线程设备队列执行；HTTP / 服务启停在自己的 IO 作用域。
+- 远程连接：OkHttp 负责网络线程与 WebSocket 帧；`RemoteLinkManager` 只在锁内做状态迁移，
+  重连与通知投递走应用作用域，不在 OkHttp 回调里做设备操作。
 - 录制：写入器后台串行；截图 / 事件按时序落盘。
 - 无障碍事件 / Toast：`AccessibilityEventStore` 与 `ToastObserver` 用锁保护环形缓冲，
   等待方按序号唤醒；`clear()` 不清序号，避免已持有 `sinceSeq` 的等待永久挂起。
@@ -340,6 +389,7 @@ SharedPreferences（名称即文件）：
 - 在线 OCR 失败：自动回退本地。
 - AI 服务不支持工具调用：自动切换提示词协议。
 - MCP 局域网模式缺少本地网络权限：服务不启动，状态里标记需要授权。
+- 远程连接失败 / 断网：按指数退避重连，UI 显示最后一次错误；配置或授权变化会触发重新握手。
 - Keystore 不可用：加密降级，功能继续。
 
 ## 相关文档

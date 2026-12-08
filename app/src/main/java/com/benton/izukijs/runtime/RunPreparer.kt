@@ -56,18 +56,20 @@ class RunPreparer(
         onStarted: (scriptName: String, scriptId: String, runId: String) -> Unit,
         isActive: () -> Boolean = { true },
         runModeOverride: RunMode? = null,
+        /** 临时源码不持久化运行历史 / 脚本级输入，避免污染脚本中心。 */
+        ephemeral: Boolean = false,
     ): PreparedRun {
         // 解析脚本头部声明的运行参数，按「默认值 < 全局变量 < 脚本变量 < 本次传入值」合并。
-        val useGlobal = scriptEnvRepository.useGlobalEnv(scriptId)
+        val useGlobal = if (ephemeral) true else scriptEnvRepository.useGlobalEnv(scriptId)
         val resolved = RunPreparation.resolveEnv(
             source = source,
             useGlobal = useGlobal,
             global = globalEnvRepository.current(),
-            script = scriptEnvRepository.env(scriptId),
-            savedValues = scriptEnvRepository.values(scriptId),
+            script = if (ephemeral) emptyMap() else scriptEnvRepository.env(scriptId),
+            savedValues = if (ephemeral) emptyMap() else scriptEnvRepository.values(scriptId),
             values = values,
         )
-        if (values.isNotEmpty()) {
+        if (values.isNotEmpty() && !ephemeral) {
             // 只持久化用户实际改动 / 已有脚本参数；脚本默认值与全局变量在运行时解析。
             scriptEnvRepository.saveValues(
                 scriptId,
@@ -83,7 +85,7 @@ class RunPreparer(
         val plannedRunMode = runModeOverride ?: resolveRunMode(resolved, virtualSettings)
 
         onStarted(scriptName, scriptId, runId)
-        runHistoryRepository.record(scriptId, scriptName)
+        if (!ephemeral) runHistoryRepository.record(scriptId, scriptName)
         logBus.info("▶ 开始运行: $scriptName")
         if (needs != null) {
             logBus.info("🔒 声明能力: " + needs.sorted().joinToString(", "))

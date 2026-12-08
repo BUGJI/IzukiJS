@@ -259,6 +259,8 @@ class NotifyModelsTest {
         assertEquals(NotifyKind.RUN_AUTO, RunTrigger.FLOW.kind)
         assertEquals(NotifyKind.RUN_AUTO, RunTrigger.MCP.kind)
         assertEquals(NotifySource.MCP, RunTrigger.MCP.source)
+        assertEquals(NotifyKind.RUN_AUTO, RunTrigger.REMOTE.kind)
+        assertEquals(NotifySource.REMOTE, RunTrigger.REMOTE.source)
     }
 
     @Test

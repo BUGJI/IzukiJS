@@ -11,6 +11,7 @@ import com.benton.izukijs.mcp.protocol.McpProtocolHandler
 import com.benton.izukijs.mcp.resources.McpResources
 import com.benton.izukijs.mcp.tools.McpToolRegistry
 import com.benton.izukijs.mcp.tools.OperationRegistry
+import com.benton.izukijs.core.concurrent.DeviceOperationQueue
 import com.benton.izukijs.core.log.LogBus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,8 +19,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 /** MCP 服务运行状态快照。 */
 data class McpStatus(
@@ -44,6 +43,8 @@ class McpServerController(
     private val configProvider: () -> McpConfig,
     private val registryFactory: (OperationRegistry) -> McpToolRegistry,
     private val resourcesFactory: () -> McpResources,
+    /** MCP 与远程控制共用的设备队列；停止 MCP 时不能关闭它。 */
+    private val deviceQueue: DeviceOperationQueue,
     private val serverVersion: String,
     private val localNetworkPermissionGranted: () -> Boolean,
 ) {
@@ -62,7 +63,6 @@ class McpServerController(
 
     private var server: HttpServer? = null
     private var handler: McpHttpHandler? = null
-    private var toolDispatcher: ExecutorService? = null
 
     @Synchronized
     fun start() {
@@ -82,9 +82,8 @@ class McpServerController(
         // 先构建一次工具目录，避免客户端在 initialize 后立刻并发请求时承担冷启动开销。
         registry.prewarm()
         val resources = resourcesFactory()
-        val dispatcher = Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "izuki-mcp-tools").apply { isDaemon = true }
-        }
+        // 共享队列：远程控制与 MCP 串行执行设备操作，避免两边同时点击。
+        val dispatcher = deviceQueue.executorService
         val protocol = McpProtocolHandler(
             registry = registry,
             resources = resources,
@@ -109,7 +108,6 @@ class McpServerController(
         } catch (t: Throwable) {
             logBus.error("MCP 服务启动失败：${t.message}")
             runCatching { httpServer.stop() }
-            runCatching { dispatcher.shutdownNow() }
             _status.value = McpStatus(
                 error = context.getString(R.string.mcp_error_start_failed, t.message.orEmpty()),
             )
@@ -118,7 +116,6 @@ class McpServerController(
 
         server = httpServer
         handler = httpHandler
-        toolDispatcher = dispatcher
 
         val urls = buildUrls(config.bindMode, port)
         _status.value = McpStatus(running = true, port = port, addresses = urls, sessions = sessions.size)
@@ -127,12 +124,10 @@ class McpServerController(
 
     @Synchronized
     fun stop() {
-        val wasRunning = server != null || toolDispatcher != null
+        val wasRunning = server != null
         runCatching { server?.stop() }
-        runCatching { toolDispatcher?.shutdownNow() }
         server = null
         handler = null
-        toolDispatcher = null
         // 会话表跨 restart 保留，停止时也应如实反映其大小，避免 UI 显示 0 而实际仍有留存会话。
         _status.value = McpStatus(sessions = sessions.size)
         if (wasRunning) logBus.info("🔌 MCP 服务已停止")

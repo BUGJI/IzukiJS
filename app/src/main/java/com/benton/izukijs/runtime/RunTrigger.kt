@@ -10,6 +10,7 @@ enum class RunTrigger {
     SCHEDULE,
     FLOW,
     MCP,
+    REMOTE,
     ;
 
     val source: NotifySource
@@ -19,6 +20,7 @@ enum class RunTrigger {
             SCHEDULE -> NotifySource.SCHEDULE
             FLOW -> NotifySource.FLOW
             MCP -> NotifySource.MCP
+            REMOTE -> NotifySource.REMOTE
         }
 
     val kind: NotifyKind
