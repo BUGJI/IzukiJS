@@ -4,6 +4,8 @@ import com.benton.izukijs.ui.common.SectionGap
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -33,7 +35,10 @@ import kotlinx.coroutines.launch
  * 页面本身只负责展示与回写；范围校验与跨字段约束由 [DeveloperSettings.normalized] 统一处理。
  */
 @Composable
-internal fun DeveloperSettings(onBack: () -> Unit = {}) {
+internal fun DeveloperSettings(
+    onBack: () -> Unit = {},
+    onOpenRemote: () -> Unit = {},
+) {
     val viewModel: SettingsViewModel = appViewModel { SettingsViewModel(it) }
     val ui by viewModel.uiState.collectAsStateWithLifecycle()
     val settings = ui.developerSettings
@@ -47,6 +52,18 @@ internal fun DeveloperSettings(onBack: () -> Unit = {}) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+
+    // 远程控制入口收拢到调试页：普通设置与搜索不再直接暴露，避免被当成常规功能。
+    if (RemoteEntryVisibility.showInDeveloperPage(settings.unlocked)) {
+        Spacer(Modifier.height(SectionGap))
+        CategoryGroup {
+            CategoryRow(
+                icon = Icons.Filled.Cloud,
+                title = stringResource(R.string.settings_remote_link),
+                summary = stringResource(R.string.developer_remote_summary),
+            ) { onOpenRemote() }
+        }
     }
 
     DeveloperSettingSpecs.sections.forEach { section ->

@@ -532,6 +532,7 @@
     <string name="developer_unlock_hint">Tap %1$d more times to unlock developer options</string>
     <string name="developer_unlocked">Developer options unlocked</string>
     <string name="developer_unlock_already">Developer options are unlocked; open them at the bottom of Settings</string>
+    <string name="developer_remote_summary">Visible only in developer options; connects out to a controller</string>
     <string name="developer_animation_probe_interval">Animation probe interval</string>
     <string name="developer_animation_probe_interval_desc">Interval between frames used to detect continuous animation before uiautomator dumps the node tree; smaller is more sensitive but uses more power.</string>
     <string name="developer_animation_probe_cache">Animation probe cache</string>

@@ -519,6 +519,7 @@ private fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
                 onBack = { navController.popBackStack() },
                 onOpenSetup = { navController.open(Routes.SETUP) },
                 onOpenMcp = { navController.open(Routes.MCP) },
+                onOpenRemote = { navController.open(Routes.REMOTE) },
                 onOpenRecordingDetail = { id ->
                     navController.open(Routes.recordingDetail(id))
                 },

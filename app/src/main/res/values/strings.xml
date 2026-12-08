@@ -530,6 +530,7 @@
     <string name="developer_unlock_hint">再点 %1$d 次解锁开发者选项</string>
     <string name="developer_unlocked">开发者选项已解锁</string>
     <string name="developer_unlock_already">开发者选项已解锁，可在设置页底部进入</string>
+    <string name="developer_remote_summary">仅开发者选项内可见，用于设备主动外连控制器</string>
     <string name="developer_animation_probe_interval">动画检测采样间隔</string>
     <string name="developer_animation_probe_interval_desc">uiautomator 读取控件树前用两帧差判断界面是否持续动画；间隔越小越灵敏，但更耗电。</string>
     <string name="developer_animation_probe_cache">动画检测结果缓存</string>
