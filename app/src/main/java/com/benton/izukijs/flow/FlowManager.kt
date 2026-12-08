@@ -1,15 +1,15 @@
 package com.benton.izukijs.flow
 
-import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.time.formatMonthDayTime
 import com.benton.izukijs.schedule.CronExpression
-import com.benton.izukijs.schedule.ScheduleEvent
 import com.benton.izukijs.schedule.ScheduleKind
+import com.benton.izukijs.schedule.TriggerAlarmScheduler
+import com.benton.izukijs.schedule.TriggerTiming
+import com.benton.izukijs.schedule.labelOrUnknown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -25,8 +25,7 @@ class FlowManager(
 
     private val appContext = context.applicationContext
 
-    private val alarmManager: AlarmManager =
-        appContext.getSystemService(AlarmManager::class.java)
+    private val alarms = TriggerAlarmScheduler(appContext)
 
     fun schedule(flow: ScriptFlow) {
         if (!flow.enabled) {
@@ -36,26 +35,21 @@ class FlowManager(
             return
         }
         val now = System.currentTimeMillis()
-        val normalized = when (flow.kind) {
-            ScheduleKind.CRON -> {
-                val next = CronExpression.parse(flow.cron)?.nextAfter(now)
-                if (next == null) {
-                    logBus.error("Cron 表达式无效，未保存编排: ${flow.cron}")
-                    return
-                }
-                flow.copy(triggerAtMillis = next)
-            }
-
-            ScheduleKind.TIME, ScheduleKind.INTERVAL -> flow.copy(
-                triggerAtMillis = flow.triggerAtMillis.coerceAtLeast(now + 1_000L),
-            )
-
-            ScheduleKind.EVENT -> flow
+        val triggerAt = TriggerTiming.normalize(
+            kind = flow.kind,
+            cron = flow.cron,
+            triggerAtMillis = flow.triggerAtMillis,
+            now = now,
+        )
+        if (triggerAt == null) {
+            logBus.error("Cron 表达式无效，未保存编排: ${flow.cron}")
+            return
         }
+        val normalized = flow.copy(triggerAtMillis = triggerAt)
         repository.upsert(normalized)
         if (normalized.kind == ScheduleKind.EVENT) {
             cancelAlarm(normalized.id)
-            logBus.info("已注册编排事件触发: ${normalized.name} (${eventLabel(normalized.event)})")
+            logBus.info("已注册编排事件触发: ${normalized.name} (${normalized.event.labelOrUnknown()})")
         } else {
             setAlarm(normalized, normalized.triggerAtMillis)
             logBus.info("已安排编排: ${normalized.name} @ ${formatTime(normalized.triggerAtMillis)}")
@@ -150,26 +144,11 @@ class FlowManager(
     }
 
     private fun setAlarm(flow: ScriptFlow, triggerAt: Long) {
-        val pendingIntent = pendingIntent(flow.id)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                !alarmManager.canScheduleExactAlarms()
-            ) {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-            } else {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAt,
-                    pendingIntent,
-                )
-            }
-        } catch (t: SecurityException) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-        }
+        alarms.schedule(triggerAt, pendingIntent(flow.id))
     }
 
     private fun cancelAlarm(id: String) {
-        alarmManager.cancel(pendingIntent(id))
+        alarms.cancel(pendingIntent(id))
     }
 
     private fun pendingIntent(id: String): PendingIntent {
@@ -186,11 +165,4 @@ class FlowManager(
     }
 
     private fun formatTime(millis: Long): String = formatMonthDayTime(millis)
-
-    private fun eventLabel(event: ScheduleEvent?): String = when (event) {
-        ScheduleEvent.CHARGING -> "充电"
-        ScheduleEvent.WIFI -> "Wi-Fi 连接"
-        ScheduleEvent.UNLOCK -> "解锁"
-        null -> "未知事件"
-    }
 }

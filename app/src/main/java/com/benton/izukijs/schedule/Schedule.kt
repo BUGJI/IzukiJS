@@ -4,7 +4,14 @@ package com.benton.izukijs.schedule
 enum class ScheduleKind { TIME, INTERVAL, CRON, EVENT }
 
 /** 事件触发来源。 */
-enum class ScheduleEvent { CHARGING, WIFI, UNLOCK }
+enum class ScheduleEvent(val label: String) {
+    CHARGING("充电"),
+    WIFI("Wi-Fi 连接"),
+    UNLOCK("解锁"),
+}
+
+/** 日志 / 提示用的可读名称；空事件按未知处理。 */
+fun ScheduleEvent?.labelOrUnknown(): String = this?.label ?: "未知事件"
 
 /**
  * 运行前的附加条件；全部满足才会执行脚本。

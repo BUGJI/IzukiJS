@@ -121,6 +121,11 @@ class RemoteGrantPolicyTest {
             setOf(RemoteGrant.SCRIPTS),
             RemoteGrantPolicy.required("session.stop", JSONObject()),
         )
+        // 写环境变量同时修改脚本目录与设置，按文档要求双重授权。
+        assertEquals(
+            setOf(RemoteGrant.SCRIPTS, RemoteGrant.SETTINGS),
+            RemoteGrantPolicy.required("session.env.set", JSONObject()),
+        )
     }
 
     @Test

@@ -15,7 +15,7 @@ import com.benton.izukijs.controller.accessibility.findLargestScrollableAncestor
 import com.benton.izukijs.controller.accessibility.releaseNode
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.service.AccessibilityEventStore
-import com.benton.izukijs.service.OverlayCoordinator
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -324,7 +324,7 @@ class SelectorApi(
         SelectorDsl.parse(dsl).toJson().toString()
     }.getOrElse {
         logBus.warn("选择器 DSL 解析失败: ${it.message}")
-        errorJson(it.message ?: "选择器 DSL 解析失败")
+        JsJson.error(it.message ?: "选择器 DSL 解析失败")
     }
 
     /**
@@ -334,12 +334,12 @@ class SelectorApi(
     @JavascriptInterface
     fun dumpRaw(optionsJson: String): String {
         val root = runCatching { controller()?.nodeTree() }.getOrNull()
-            ?: return errorJson("无法读取控件树，需开启无障碍")
+            ?: return JsJson.error("无法读取控件树，需开启无障碍")
         return runCatching {
             SelectorDump.render(root, SelectorDump.parseOptions(optionsJson)).toString()
         }.getOrElse {
             logBus.warn("控件树 dump 失败: ${it.message}")
-            errorJson("控件树 dump 失败: ${it.message ?: "未知原因"}")
+            JsJson.error("控件树 dump 失败: ${it.message ?: "未知原因"}")
         }
     }
 
@@ -397,9 +397,9 @@ class SelectorApi(
      */
     fun explainRawWithTree(tree: NodeSnapshot?, optionsJson: String): String {
         val criteria = criteriaFromJsonOrDsl(optionsJson)
-            ?: return errorJson("选择器条件无效")
+            ?: return JsJson.error("选择器条件无效")
         val root = tree ?: controller()?.nodeTree()
-            ?: return errorJson("无法读取控件树，需开启无障碍")
+            ?: return JsJson.error("无法读取控件树，需开启无障碍")
         return SelectorExplain.explain(root, criteria).toString()
     }
 
@@ -410,9 +410,9 @@ class SelectorApi(
     /** 同上，可复用调用方已取到的控件树快照，避免 `find` 命中后再 dump 一次。 */
     fun codegenRawWithTree(tree: NodeSnapshot?, optionsJson: String): String {
         val criteria = criteriaFromJsonOrDsl(optionsJson)
-            ?: return errorJson("选择器条件无效")
+            ?: return JsJson.error("选择器条件无效")
         val root = tree ?: controller()?.nodeTree()
-            ?: return errorJson("无法读取控件树，需开启无障碍")
+            ?: return JsJson.error("无法读取控件树，需开启无障碍")
         return SelectorCodegen.generate(root, criteria).toString()
     }
 
@@ -444,11 +444,6 @@ class SelectorApi(
         visible?.let { put("visible", it) }
         packageName?.let { put("package", it) }
     }
-
-    private fun errorJson(message: String): String = JSONObject().apply {
-        put("ok", false)
-        put("error", message)
-    }.toString()
 
     private fun findById(viewId: String) =
         controller()?.findFirst(AccessibilityController.NodeCriteria(viewId = viewId), 0)

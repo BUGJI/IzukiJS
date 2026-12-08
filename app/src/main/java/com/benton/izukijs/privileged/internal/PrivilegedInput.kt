@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import com.benton.izukijs.model.PatternPoint
 import com.benton.izukijs.model.UnlockPattern
 
 /**
@@ -160,7 +161,7 @@ internal class PrivilegedInput(context: Context?) {
     }
 
     private fun pointDeltaMs(
-        points: List<com.benton.izukijs.model.PatternPoint>,
+        points: List<PatternPoint>,
         index: Int,
         durationMs: Long,
     ): Long {

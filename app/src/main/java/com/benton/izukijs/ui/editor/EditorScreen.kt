@@ -357,18 +357,18 @@ fun EditorScreen(scriptId: String, onBack: () -> Unit) {
     }
 
     fun findNext() {
-        if (matches.isEmpty()) return
-        focusMatch(if (activeIndex < 0) 0 else (activeIndex + 1) % matches.size)
+        val index = EditorTextOps.nextMatch(activeIndex, matches.size)
+        if (index >= 0) focusMatch(index)
     }
 
     fun findPrev() {
-        if (matches.isEmpty()) return
-        focusMatch(if (activeIndex < 0) matches.lastIndex else (activeIndex - 1 + matches.size) % matches.size)
+        val index = EditorTextOps.previousMatch(activeIndex, matches.size)
+        if (index >= 0) focusMatch(index)
     }
 
     fun replaceCurrent() {
         val range = matches.getOrNull(activeIndex) ?: return
-        val newText = text.replaceRange(range.first, range.last + 1, replacement)
+        val newText = EditorTextOps.replaceRange(text, range, replacement)
         applyEdit(newText, TextRange(range.first + replacement.length))
     }
 
@@ -553,17 +553,6 @@ fun EditorScreen(scriptId: String, onBack: () -> Unit) {
         }
     }
 
-    fun codeFromCursor(): String {
-        val text = editorValue.text
-        val cursor = editorValue.selection.min.coerceIn(0, text.length)
-        val lineStart = if (cursor <= 0) {
-            0
-        } else {
-            text.lastIndexOf('\n', cursor - 1).let { if (it < 0) 0 else it + 1 }
-        }
-        return text.substring(lineStart)
-    }
-
     BackHandler { requestBack() }
 
     IzukiPageScaffold(
@@ -636,7 +625,13 @@ fun EditorScreen(scriptId: String, onBack: () -> Unit) {
                                 text = { Text(stringResource(R.string.editor_run_from_cursor)) },
                                 onClick = {
                                     historyMenuOpen = false
-                                    startRun(codeFromCursor(), R.string.editor_run_from_cursor_hint)
+                                    startRun(
+                                        EditorTextOps.codeFromCursor(
+                                            editorValue.text,
+                                            editorValue.selection.min,
+                                        ),
+                                        R.string.editor_run_from_cursor_hint,
+                                    )
                                 },
                             )
                             if (!editorValue.selection.collapsed) {

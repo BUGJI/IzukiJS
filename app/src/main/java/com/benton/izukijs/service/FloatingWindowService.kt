@@ -27,6 +27,8 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.benton.izukijs.IzukiApp
 import com.benton.izukijs.R
+import com.benton.izukijs.core.navigation.AppRoutes
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import com.benton.izukijs.core.log.LogEntry
 import com.benton.izukijs.notification.NotificationIntents
 import com.benton.izukijs.core.log.LogLevel
@@ -411,7 +413,7 @@ class FloatingWindowService : android.app.Service() {
             .setContentIntent(
                 NotificationIntents.contentIntent(
                     context = this,
-                    route = com.benton.izukijs.ui.navigation.Routes.SETUP,
+                    route = AppRoutes.SETUP,
                     requestCode = 15,
                 ),
             )

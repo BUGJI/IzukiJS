@@ -7,6 +7,7 @@ import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.NodeTreeResult
 import com.benton.izukijs.controller.record.RecordingSession
 import com.benton.izukijs.data.ScriptEnvSession
+import com.benton.izukijs.data.ScriptModuleResolver
 import com.benton.izukijs.core.ScriptExitException
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.log.RunLogRegistry
@@ -69,7 +70,7 @@ class ScriptExecutionManager(
     private val virtualScreen: VirtualScreenManager,
     private val virtualScreenSettings: VirtualScreenSettingsRepository,
     private val runPreparer: RunPreparer,
-    private val moduleResolver: com.benton.izukijs.data.ScriptModuleResolver,
+    private val moduleResolver: ScriptModuleResolver,
     private val notificationDispatcher: NotificationDispatcher,
     private val recordingSession: RecordingSession,
 ) : RunControl, ScriptRunner {
@@ -557,19 +558,13 @@ class ScriptExecutionManager(
                     RunStatus.STOPPED -> PerfMetrics.count("script.stopped")
                     RunStatus.RUNNING -> Unit
                 }
-                val success = resolved.success
                 val completion = RunCompletion(
-                    success = success,
+                    success = resolved.success,
                     stopped = userStopped,
                     status = status,
                     runId = session.runId,
                 )
-                runCatching { request.onFinished?.invoke(success) }.onFailure {
-                    logBus.warn("运行结束回调失败：${it.message}")
-                }
-                runCatching { request.onCompletion?.invoke(completion) }.onFailure {
-                    logBus.warn("运行完成回调失败：${it.message}")
-                }
+                notifyRunFinished(request, completion)
             } finally {
                 // 无论日志 / 停止流程是否抛异常，都必须释放资源与运行标记。
                 session.releaseWakeLock()
@@ -596,12 +591,7 @@ class ScriptExecutionManager(
             status = RunStatus.STOPPED,
             runId = session.runId,
         )
-        runCatching { request.onFinished?.invoke(false) }.onFailure {
-            logBus.warn("运行结束回调失败：${it.message}")
-        }
-        runCatching { request.onCompletion?.invoke(completion) }.onFailure {
-            logBus.warn("运行完成回调失败：${it.message}")
-        }
+        notifyRunFinished(request, completion)
         session.releaseWakeLock()
         resetRunningState(session)
     }
@@ -626,39 +616,42 @@ class ScriptExecutionManager(
             runCatching { ScriptForegroundService.stop(appContext, session.runId) }
             ScriptNotificationCenter.clear(session.runId)
         }
-        runCatching { request.onFinished?.invoke(false) }.onFailure {
-            logBus.warn("运行结束回调失败：${it.message}")
-        }
-        runCatching {
-            request.onCompletion?.invoke(
-                RunCompletion(
-                    success = false,
-                    stopped = false,
-                    status = RunStatus.FAILED,
-                    runId = session.runId,
-                ),
-            )
-        }.onFailure {
-            logBus.warn("运行完成回调失败：${it.message}")
-        }
+        notifyRunFinished(
+            request,
+            RunCompletion(
+                success = false,
+                stopped = false,
+                status = RunStatus.FAILED,
+                runId = session.runId,
+            ),
+        )
     }
 
     /** 通知排队项的所有者：本次不会启动，避免编排 / 定时任务无限等待。 */
     private fun cancelPending(pending: PendingRun, reason: String) {
         logBus.info("… 已取消排队: ${pending.scriptName}（$reason）")
-        runCatching { pending.onFinished?.invoke(false) }.onFailure {
+        notifyRunFinished(
+            pending,
+            RunCompletion(
+                success = false,
+                stopped = true,
+                status = RunStatus.STOPPED,
+                cancelledBeforeStart = true,
+            ),
+        )
+    }
+
+    /**
+     * 统一触发一次运行的回调。
+     *
+     * 两个回调都可能由调用方实现，异常只记日志，不能中断资源清理；集中在这里
+     * 也避免正常结束 / 回滚 / 取消排队三条路径各自维护一份日志文案。
+     */
+    private fun notifyRunFinished(request: PendingRun, completion: RunCompletion) {
+        runCatching { request.onFinished?.invoke(completion.success) }.onFailure {
             logBus.warn("运行结束回调失败：${it.message}")
         }
-        runCatching {
-            pending.onCompletion?.invoke(
-                RunCompletion(
-                    success = false,
-                    stopped = true,
-                    status = RunStatus.STOPPED,
-                    cancelledBeforeStart = true,
-                ),
-            )
-        }.onFailure {
+        runCatching { request.onCompletion?.invoke(completion) }.onFailure {
             logBus.warn("运行完成回调失败：${it.message}")
         }
     }

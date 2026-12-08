@@ -177,6 +177,10 @@ class RemoteDispatcher(
                 "缺少授权：${missing.map { it.wireName }.sorted().joinToString(", ")}",
             )
         }
+        // 未实现方法集中由 RemoteMethodSupport 声明，避免分支里散落 stub 文本。
+        if (RemoteMethodSupport.isUnimplemented(method)) {
+            return errorResult("unsupported", RemoteMethodSupport.reason(method))
+        }
         return when (method) {
             "tool.call" -> callTool(params)
             "system.info" -> info()
@@ -225,11 +229,6 @@ class RemoteDispatcher(
             "session.stop" -> stopScript(params)
             "session.status" -> scriptStatus(params)
             "session.list" -> listRuns()
-            "session.env.set" ->
-                errorResult("unsupported", "脚本环境变量写入将在设置管理阶段提供")
-
-            "power.wake", "power.lock", "power.unlock", "power.reboot" ->
-                errorResult("unsupported", "电源 / 解锁方法将在后续阶段提供")
 
             else -> when {
                 method.startsWith("settings.") -> settings.handle(method, params)

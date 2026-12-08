@@ -7,6 +7,8 @@ import com.benton.izukijs.data.ScriptUpdateResult
 import com.benton.izukijs.model.RunMode
 import com.benton.izukijs.model.ScriptInfo
 import com.benton.izukijs.runtime.RunOverrides
+import com.benton.izukijs.runtime.RunStartResult
+import com.benton.izukijs.runtime.RunTrigger
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import org.json.JSONArray
@@ -382,11 +384,11 @@ internal fun McpToolRegistry.scriptTools(): List<McpTool> = listOf(
             script.name,
             scriptRepository.read(script),
             values,
-            trigger = com.benton.izukijs.runtime.RunTrigger.MCP,
+            trigger = RunTrigger.MCP,
             overrides = overrides,
         )
         when (result) {
-            is com.benton.izukijs.runtime.RunStartResult.Rejected -> {
+            is RunStartResult.Rejected -> {
                 val current = result.currentScript
                 return@McpTool McpToolResult.text(
                     JSONObject()
@@ -397,7 +399,7 @@ internal fun McpToolRegistry.scriptTools(): List<McpTool> = listOf(
                 )
             }
 
-            com.benton.izukijs.runtime.RunStartResult.Queued -> {
+            RunStartResult.Queued -> {
                 return@McpTool McpToolResult.text(
                     JSONObject().apply {
                         put("ok", true)
@@ -408,7 +410,7 @@ internal fun McpToolRegistry.scriptTools(): List<McpTool> = listOf(
                 )
             }
 
-            is com.benton.izukijs.runtime.RunStartResult.Terminating -> {
+            is RunStartResult.Terminating -> {
                 return@McpTool McpToolResult.text(
                     JSONObject().apply {
                         put("ok", true)
@@ -421,7 +423,7 @@ internal fun McpToolRegistry.scriptTools(): List<McpTool> = listOf(
                 )
             }
 
-            com.benton.izukijs.runtime.RunStartResult.Started -> Unit
+            RunStartResult.Started -> Unit
         }
         val runId = executionManager.lastRunId()
         val record = runId?.let { RunLogRegistry.find(it) }

@@ -1,4 +1,4 @@
-package com.benton.izukijs.service
+package com.benton.izukijs.core.overlay
 
 import android.os.Handler
 import android.os.Looper

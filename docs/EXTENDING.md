@@ -318,12 +318,14 @@ if (config.allowMyFeature) add(myTool())
 ## 新增通知渠道
 
 1. `core/notification/NotifyModels.kt` 增加 `NotifyChannelType` 与配置字段；
-2. `notification/NotificationDispatcher.kt` 增加发送实现（HTTP / 本地）；
+2. `notification/channels/` 新增 `NotifySender` 实现，并在 `NotifySenderRegistry` 注册；
+   本地通知仍由 `NotificationDispatcher` 直接处理；
 3. 需要签名 / 加密时复用 `NotifySigning` / `NotifyCrypto`；
 4. `ui/settings/NotificationChannelPage.kt` 增加配置表单；
 5. `notification/NotificationSettingsRepository.kt` 负责持久化，敏感字段用 `SecretCipher`；
 6. 更新 [TOOLS.md](TOOLS.md) 的渠道说明与 [SCRIPT_API.md](SCRIPT_API.md) 的 `push`；
-7. 补渠道参数 / 签名测试（参考 `NotifyModelsTest`、`NotifyCryptoTest`）。
+7. 补渠道参数 / 签名测试（参考 `NotifySenderTest`、`NotifyCryptoTest`），
+   sender 通过 `NotifyTransport` 注入假传输层，不需要真实网络。
 
 ## 修改运行链路
 

@@ -22,6 +22,7 @@ import com.benton.izukijs.pipeline.PipelineSpec
 import com.benton.izukijs.pipeline.PipelineValidator
 import com.benton.izukijs.pipeline.ScreenshotPipelineVision
 import com.benton.izukijs.vision.Box
+import com.benton.izukijs.vision.VisionEngine
 import com.quickjs.JSArray
 import com.quickjs.JSFunction
 import com.quickjs.JSObject
@@ -36,7 +37,7 @@ class PipelineApi(
     private val inputApi: InputApi,
     private val appApi: AppApi,
     private val shellApi: ShellApi,
-    private val visionEngine: com.benton.izukijs.vision.VisionEngine,
+    private val visionEngine: VisionEngine,
     private val logBus: LogBus,
     private val isExitRequested: () -> Boolean,
     private val recordingStore: RecordingStore? = null,

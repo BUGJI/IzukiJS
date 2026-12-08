@@ -8,12 +8,15 @@ import com.benton.izukijs.controller.NodeTreeResult
 import com.benton.izukijs.controller.record.RecordingSession
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.data.ScriptEnvSession
+import com.benton.izukijs.data.ScriptModuleResolver
 import com.benton.izukijs.model.RunMode
 import com.benton.izukijs.notification.NotificationDispatcher
 import com.benton.izukijs.runtime.HttpSettingsRepository
+import com.benton.izukijs.runtime.QuickJsBridge
 import com.benton.izukijs.runtime.RuntimeSettingsRepository
 import com.benton.izukijs.service.CaptureSettingsRepository
 import com.benton.izukijs.service.ScreenCapture
+import com.benton.izukijs.service.ScriptOverlayManager
 import com.benton.izukijs.virtualscreen.VirtualScreenManager
 import com.quickjs.JSContext
 import java.io.Closeable
@@ -37,7 +40,7 @@ class ScriptApiEnvironment(
     private val scriptEnv: ScriptEnvSession,
     private val runtimeSettings: RuntimeSettingsRepository,
     private val httpSettingsRepository: HttpSettingsRepository,
-    private val moduleResolver: com.benton.izukijs.data.ScriptModuleResolver,
+    private val moduleResolver: ScriptModuleResolver,
     private val virtualScreen: VirtualScreenManager?,
     private val runMode: RunMode,
     private val scriptId: String,
@@ -51,7 +54,7 @@ class ScriptApiEnvironment(
     private val isRunActive: () -> Boolean = { true },
 ) : Closeable {
 
-    private val bridge = com.benton.izukijs.runtime.QuickJsBridge(logBus)
+    private val bridge = QuickJsBridge(logBus)
 
     private val screenshotStore = ScreenshotStore(
         context = context,
@@ -230,7 +233,7 @@ class ScriptApiEnvironment(
     }
 
     override fun close() {
-        runCatching { com.benton.izukijs.service.ScriptOverlayManager.closeAll(runId) }
+        runCatching { ScriptOverlayManager.closeAll(runId) }
         runCatching { recordApi?.close() }
         recordApi = null
         runCatching { sensorsApi?.close() }

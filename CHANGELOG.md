@@ -49,6 +49,12 @@
 - 远程控制入口收拢到「设置 → 调试」：普通设置与搜索不再显示，需先解锁开发者选项；
   远程已启用但开发者选项未解锁时，仍在扩展分组保留降级入口，避免无法查看状态或关闭
   后台连接。
+- 远程协议文档标注 `power.*` 与 `session.env.set` 为当前版本未实现，并新增文档与
+  `RemoteMethodSupport` 的一致性测试；`session.env.set` 按文档补充 `settings` 授权。
+- CI 新增 Node 测试任务（`server/` 与 `tools/autojs-compat/`），dependabot 覆盖
+  `server/` 的 npm 依赖。
+- 通知渠道发送实现拆分为独立 sender，并通过 `NotifyTransport` 注入传输层；
+  新增 `NotifySenderTest` 覆盖 Webhook / Bark / Telegram / 钉钉 / 飞书 / Gotify。
 
 - 构建：`compileSdk` 升到 37.1（Compose 1.13 / BOM 2026.11.01 的 AAR 元数据要求），
   CI 与构建文档同步改用 `platforms;android-37.1`。
@@ -57,6 +63,12 @@
 
 - 远程连接在旧 socket 的 `onClosed` / `onFailure` 回调中增加 generation 校验，避免被
   服务器以 `4404` 取代的旧连接把已经建立的新连接置为 `desired=false` 并取消新投屏流。
+- ADB 配对页与远程连接页的端口 / 配对码 / enroll 令牌改用可保存状态，旋转或分屏重建后
+  不再丢失输入。
+- 内置脚本首次释放失败时不再写入「已释放」标记，下次启动会重试，避免磁盘或权限问题
+  导致内置脚本永久缺失。
+- 脚本运行结束回调统一走同一处日志与异常保护，正常结束、回滚和取消排队不再各自维护
+  一份重复逻辑。
 
 ## [1.2.7] - 2026-11-20
 

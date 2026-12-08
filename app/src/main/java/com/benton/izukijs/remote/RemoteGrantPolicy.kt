@@ -19,6 +19,8 @@ object RemoteGrantPolicy {
             setOf(RemoteGrant.APP_DANGEROUS, RemoteGrant.SHELL)
 
         method.startsWith("app.") -> setOf(RemoteGrant.APP)
+        // 写脚本环境变量同时触碰脚本目录与设置，按文档要求双重授权。
+        method == "session.env.set" -> setOf(RemoteGrant.SCRIPTS, RemoteGrant.SETTINGS)
         method.startsWith("session.") -> setOf(RemoteGrant.SCRIPTS)
         method.startsWith("settings.") -> setOf(RemoteGrant.SETTINGS)
         method == "file.ack" || method == "file.cancel" -> emptySet()

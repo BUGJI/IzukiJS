@@ -29,6 +29,8 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.benton.izukijs.IzukiApp
 import com.benton.izukijs.R
+import com.benton.izukijs.core.navigation.AppRoutes
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import com.benton.izukijs.controller.NodeSnapshot
 import com.benton.izukijs.notification.NotificationIntents
 
@@ -395,7 +397,7 @@ class DebugOverlayService : Service() {
             .setContentIntent(
                 NotificationIntents.contentIntent(
                     context = this,
-                    route = com.benton.izukijs.ui.navigation.Routes.SETUP,
+                    route = AppRoutes.SETUP,
                     requestCode = 14,
                 ),
             )

@@ -4,8 +4,10 @@ import android.content.Context
 import com.benton.izukijs.ai.AiConfigRepository
 import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.NodeTreeResult
+import com.benton.izukijs.controller.record.RecordingSession
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.data.ScriptEnvSession
+import com.benton.izukijs.data.ScriptModuleResolver
 import com.benton.izukijs.model.RunMode
 import com.benton.izukijs.notification.NotificationDispatcher
 import com.benton.izukijs.runtime.api.DeviceApiBundle
@@ -34,14 +36,14 @@ class JsEngine(
     private val scriptEnv: ScriptEnvSession,
     private val runtimeSettings: RuntimeSettingsRepository,
     private val httpSettingsRepository: HttpSettingsRepository,
-    private val moduleResolver: com.benton.izukijs.data.ScriptModuleResolver,
+    private val moduleResolver: ScriptModuleResolver,
     private val virtualScreen: VirtualScreenManager? = null,
     private val runMode: RunMode = RunMode.FOREGROUND,
     private val scriptId: String = "",
     private val scriptName: String = "",
     private val runId: String? = null,
     private val pushDispatcher: NotificationDispatcher? = null,
-    private val recordingSession: com.benton.izukijs.controller.record.RecordingSession? = null,
+    private val recordingSession: RecordingSession? = null,
     /** 当前 run 是否仍持有运行位；用于阻止被终止的旧脚本抢回虚拟屏 / 通知。 */
     private val isRunActive: () -> Boolean = { true },
 ) : Closeable {

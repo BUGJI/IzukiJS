@@ -291,8 +291,8 @@ class OcrApi(
         }
 
         // 先按行聚合再匹配：OCR 常把一句话切成多块，单块包含匹配会漏掉整句。
-        val lines = com.benton.izukijs.ocr.OcrLineSynthesis.synthesize(result.blocks)
-        val match = com.benton.izukijs.ocr.OcrMatcher.match(lines, query).firstOrNull()
+        val lines = OcrLineSynthesis.synthesize(result.blocks)
+        val match = OcrMatcher.match(lines, query).firstOrNull()
         return if (match == null) {
             logBus.debug("OCR 查找 \"$query\" → 未找到（共 ${result.blocks.size} 块）✗")
             null

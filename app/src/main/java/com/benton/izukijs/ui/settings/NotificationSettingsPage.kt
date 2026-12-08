@@ -35,6 +35,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.benton.izukijs.R
+import com.benton.izukijs.core.notification.NotificationSettings
 import com.benton.izukijs.core.notification.NotifyChannel
 import com.benton.izukijs.core.notification.NotifyChannelType
 import com.benton.izukijs.core.notification.NotifyKind
@@ -62,7 +63,7 @@ internal fun NotificationSettingsPage(
 
     var deleting by remember { mutableStateOf<NotifyChannel?>(null) }
 
-    fun save(next: com.benton.izukijs.core.notification.NotificationSettings) =
+    fun save(next: NotificationSettings) =
         viewModel.saveNotificationSettings(next)
 
     val (granted, requestPermission) = rememberNotificationPermission()

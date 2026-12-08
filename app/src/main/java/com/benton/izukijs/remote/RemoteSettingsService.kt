@@ -1,6 +1,7 @@
 package com.benton.izukijs.remote
 
 import com.benton.izukijs.backup.ConfigBackupManager
+import com.benton.izukijs.backup.ConfigSection
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.data.UnlockSettingsRepository
 import com.benton.izukijs.mcp.McpConfigRepository
@@ -348,7 +349,7 @@ class RemoteSettingsService(
                     .put("retriable", false),
             )
 
-    private fun selectedSections(params: JSONObject): List<com.benton.izukijs.backup.ConfigSection> {
+    private fun selectedSections(params: JSONObject): List<ConfigSection> {
         val keys = params.optJSONArray("sections")
             ?.let { array ->
                 buildSet {

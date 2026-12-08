@@ -37,6 +37,7 @@ import com.benton.izukijs.service.FloatingWindowService
 import com.benton.izukijs.ui.pip.PipController
 import com.benton.izukijs.virtualscreen.DeviceScreenResolution
 import com.benton.izukijs.virtualscreen.VirtualScreenResolution
+import com.benton.izukijs.virtualscreen.VirtualScreenSettings
 import com.benton.izukijs.virtualscreen.VirtualScreenState
 import com.benton.izukijs.ui.common.ChipFlow
 import com.benton.izukijs.ui.common.NumberField
@@ -190,7 +191,7 @@ private fun VirtualScreenSettingsSection(
         VirtualScreenResolution.presets.forEach { if (it != deviceResolution) add(it) }
     }
 
-    fun save(new: com.benton.izukijs.virtualscreen.VirtualScreenSettings) =
+    fun save(new: VirtualScreenSettings) =
         viewModel.saveVirtualScreen(new)
 
     SectionCard(stringResource(R.string.virtual_screen_title)) {

@@ -60,7 +60,7 @@ import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.benton.izukijs.R
-import com.benton.izukijs.core.notification.NotificationRoutes
+import com.benton.izukijs.core.navigation.AppRoutes
 import com.benton.izukijs.ui.adb.AdbSetupScreen
 import com.benton.izukijs.ui.ai.AiAgentScreen
 import com.benton.izukijs.ui.common.IzukiPageScaffold
@@ -99,14 +99,13 @@ object Routes {
     const val ARG_CHANNEL_ID = "channelId"
 
     /** 主界面占位路由：四个底部标签由 [HorizontalPager] 承载，此路由只作为详情页的返回落点。 */
-    const val MAIN = "main"
+    const val MAIN = AppRoutes.MAIN
 
     /** 通知点击后的主界面标签路由；由 [IzukiNavHost] 切换 pager 处理。 */
-    const val TAB_RUN = "tab:run"
-    const val TAB_SCRIPTS = "tab:scripts"
-    /** 与通知层共用同一组落点，避免两处字面量漂移。 */
-    const val TAB_LOGS = NotificationRoutes.LOGS
-    const val TAB_SETTINGS = "tab:settings"
+    const val TAB_RUN = AppRoutes.TAB_RUN
+    const val TAB_SCRIPTS = AppRoutes.TAB_SCRIPTS
+    const val TAB_LOGS = AppRoutes.TAB_LOGS
+    const val TAB_SETTINGS = AppRoutes.TAB_SETTINGS
 
     const val SETTINGS_DETAIL = "settings/{$ARG_SETTINGS_CATEGORY}"
     const val RECORDING_DETAIL = "recording/{$ARG_RECORDING_ID}"
@@ -114,19 +113,19 @@ object Routes {
     const val NOTIFY_CHANNEL_EDIT = "notify_channel/{$ARG_CHANNEL_ID}"
     const val EDITOR = "editor/{$ARG_SCRIPT_ID}"
     const val SCRIPT_EDIT = "script_edit/{$ARG_SCRIPT_ID}"
-    const val SETUP = "setup"
-    const val SCHEDULE = "schedule"
-    const val FLOWS = "flows"
+    const val SETUP = AppRoutes.SETUP
+    const val SCHEDULE = AppRoutes.SCHEDULE
+    const val FLOWS = AppRoutes.FLOWS
     const val FLOW_NEW = "flow_new"
     const val FLOW_EDIT = "flow_edit/{$ARG_FLOW_ID}"
-    const val HID = "hid"
-    const val ADB = "adb"
-    const val AI = "ai"
-    const val MCP = NotificationRoutes.MCP
-    const val REMOTE = "remote"
+    const val HID = AppRoutes.HID
+    const val ADB = AppRoutes.ADB
+    const val AI = AppRoutes.AI
+    const val MCP = AppRoutes.MCP
+    const val REMOTE = AppRoutes.REMOTE
     const val REMOTE_CONNECTION = "remote/connection"
     const val REMOTE_GRANTS = "remote/grants"
-    const val VIRTUAL_SCREEN = "virtual_screen"
+    const val VIRTUAL_SCREEN = AppRoutes.VIRTUAL_SCREEN
 
     // 脚本 id 来自文件名，允许 # % 空格等字符；直接拼进路由会被当作 fragment/转义符。
     fun editor(scriptId: String) = "editor/${Uri.encode(scriptId)}"

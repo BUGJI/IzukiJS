@@ -40,13 +40,13 @@ class SensorsApi(
 
     @JavascriptInterface
     fun registerRaw(sensorName: String, delay: Int): String {
-        val service = manager ?: return errorJson("无传感器服务")
+        val service = manager ?: return JsJson.error("无传感器服务")
         val name = sensorName.trim()
-        if (name.isEmpty()) return errorJson("传感器名称不能为空")
+        if (name.isEmpty()) return JsJson.error("传感器名称不能为空")
         val sensor = findSensor(service, name)
-            ?: return errorJson("不支持的传感器: $name")
+            ?: return JsJson.error("不支持的传感器: $name")
         if (listeners.size >= MAX_LISTENERS) {
-            return errorJson("同时注册的传感器过多（上限 $MAX_LISTENERS）")
+            return JsJson.error("同时注册的传感器过多（上限 $MAX_LISTENERS）")
         }
         val id = "sensor-" + ids.incrementAndGet()
         val listener = object : SensorEventListener {
@@ -63,7 +63,7 @@ class SensorsApi(
         }.getOrDefault(false)
         if (!registered) {
             logBus.warn("传感器注册失败: ${sensor.name}")
-            return errorJson("传感器注册失败: ${sensor.name}")
+            return JsJson.error("传感器注册失败: ${sensor.name}")
         }
         listeners[id] = listener
         return JSONObject().apply {
@@ -173,11 +173,6 @@ class SensorsApi(
     private fun reflectType(upper: String): Int? = runCatching {
         Sensor::class.java.getField("TYPE_$upper").getInt(null)
     }.getOrNull()
-
-    private fun errorJson(message: String): String = JSONObject().apply {
-        put("ok", false)
-        put("error", message)
-    }.toString()
 
     private companion object {
         const val MAX_LISTENERS = 16

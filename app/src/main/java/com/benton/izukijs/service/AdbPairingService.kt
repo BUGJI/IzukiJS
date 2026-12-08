@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.benton.izukijs.R
+import com.benton.izukijs.core.navigation.AppRoutes
 import com.benton.izukijs.notification.NotificationIntents
 import com.benton.izukijs.controller.adb.AdbPairingDiscovery
 import com.benton.izukijs.di.appContainer
@@ -210,7 +211,7 @@ class AdbPairingService : Service() {
             .setContentIntent(
                 NotificationIntents.contentIntent(
                     context = this,
-                    route = com.benton.izukijs.ui.navigation.Routes.ADB,
+                    route = AppRoutes.ADB,
                     requestCode = 13,
                 ),
             )

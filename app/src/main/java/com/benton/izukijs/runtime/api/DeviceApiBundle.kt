@@ -10,7 +10,7 @@ import com.benton.izukijs.model.Capability
 import com.benton.izukijs.ocr.OcrProcessor
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
-import com.benton.izukijs.service.OverlayCoordinator
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import com.benton.izukijs.service.ScreenCapture
 import com.benton.izukijs.virtualscreen.ScreenTarget
 import com.benton.izukijs.virtualscreen.VirtualScreenManager

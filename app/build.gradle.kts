@@ -7,8 +7,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionCode = providers.gradleProperty("izuki.versionCode").getOrElse("19").toInt()
-val appVersionName = providers.gradleProperty("izuki.versionName").getOrElse("1.2.4")
+// 版本号只来自 gradle.properties（check_versions.py 会校验）；不保留回退默认值，
+// 避免默认值与真实版本静默漂移。
+val appVersionCode = providers.gradleProperty("izuki.versionCode").get().toInt()
+val appVersionName = providers.gradleProperty("izuki.versionName").get()
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {

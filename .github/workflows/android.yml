@@ -63,3 +63,34 @@ jobs:
           name: lint-results
           path: app/build/reports/lint-results-*.html
           if-no-files-found: ignore
+
+  # 两个 Node 子项目不参与 Android 构建，但同样有测试；放在独立 job 并行执行，
+  # 避免只靠本地 `npm test` 导致回归漏网。
+  node:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install controller dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Test controller
+        working-directory: server
+        run: npm test
+
+      - name: Build controller
+        working-directory: server
+        run: npm run build
+
+      - name: Test Auto.js compat tool
+        working-directory: tools/autojs-compat
+        run: npm test

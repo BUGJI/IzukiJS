@@ -89,12 +89,12 @@ fun RemoteConnectionScreen(onBack: () -> Unit) {
     val enrollClient = remember { RemoteEnrollClient() }
 
     var pasteOpen by remember { mutableStateOf(false) }
-    var pasteText by remember { mutableStateOf("") }
+    var pasteText by rememberSaveable { mutableStateOf("") }
     var pending by remember { mutableStateOf<RemoteProvisioning?>(null) }
     var acknowledged by remember { mutableStateOf(false) }
     var enrolling by remember { mutableStateOf(false) }
-    var enrollToken by remember { mutableStateOf("") }
-    var serverUrlDraft by remember { mutableStateOf(config.serverUrl) }
+    var enrollToken by rememberSaveable { mutableStateOf("") }
+    var serverUrlDraft by rememberSaveable { mutableStateOf(config.serverUrl) }
     var advancedOpen by rememberSaveable { mutableStateOf(false) }
 
     // 首次进入页面确保设备身份已生成，手动密钥联调时也能看到稳定 ID。

@@ -19,6 +19,7 @@ import androidx.core.graphics.drawable.IconCompat
 import com.benton.izukijs.IzukiApp
 import com.benton.izukijs.notification.NotificationIntents
 import com.benton.izukijs.R
+import com.benton.izukijs.core.navigation.AppRoutes
 import com.benton.izukijs.core.notification.ProgressSegment
 import com.benton.izukijs.core.notification.ScriptNotificationCenter
 import com.benton.izukijs.core.notification.ScriptNotificationState
@@ -268,7 +269,7 @@ class ScriptForegroundService : Service() {
 
     private fun contentIntent(): PendingIntent = NotificationIntents.contentIntent(
         context = this,
-        route = com.benton.izukijs.ui.navigation.Routes.TAB_RUN,
+        route = AppRoutes.TAB_RUN,
         requestCode = 12,
     )
 

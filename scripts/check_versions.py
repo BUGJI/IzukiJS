@@ -78,6 +78,14 @@ def main() -> None:
         fail("app/build.gradle.kts still hardcodes versionCode")
     if re.search(r'(?m)^\s*versionName\s*=\s*"[^"]+"', build):
         fail("app/build.gradle.kts still hardcodes versionName")
+    if re.search(
+        r'gradleProperty\("izuki\.version(?:Code|Name)"\)\.getOrElse\(',
+        build,
+    ):
+        fail(
+            "app/build.gradle.kts keeps fallback version defaults; "
+            "use gradle.properties as the only source"
+        )
 
     print(
         f"Versions OK: Kotlin {kotlin_version}, app {version_name.group(1).strip()} "

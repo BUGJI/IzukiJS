@@ -2,6 +2,9 @@ package com.benton.izukijs.pipeline
 
 import android.graphics.Bitmap
 import com.benton.izukijs.vision.Box
+import com.benton.izukijs.vision.RectSpec
+import com.benton.izukijs.vision.RoiResolver
+import com.benton.izukijs.vision.RoiSpec
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -351,9 +354,9 @@ class PipelineRunner(
         return applyOffset(base, target.offset, width, height)
     }
 
-    private fun normalizeRect(rect: com.benton.izukijs.vision.RectSpec, width: Int, height: Int): Box? =
-        com.benton.izukijs.vision.RoiResolver.resolve(
-            com.benton.izukijs.vision.RoiSpec(rect = rect),
+    private fun normalizeRect(rect: RectSpec, width: Int, height: Int): Box? =
+        RoiResolver.resolve(
+            RoiSpec(rect = rect),
             emptyMap(),
             width,
             height,

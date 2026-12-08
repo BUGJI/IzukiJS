@@ -16,6 +16,7 @@ import androidx.core.content.IntentCompat
 import com.benton.izukijs.IzukiApp
 import com.benton.izukijs.notification.NotificationIntents
 import com.benton.izukijs.R
+import com.benton.izukijs.core.navigation.AppRoutes
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -77,7 +78,7 @@ class ScreenCaptureService : Service() {
     private fun startForegroundInternal() {
         val contentIntent = NotificationIntents.contentIntent(
             context = this,
-            route = com.benton.izukijs.ui.navigation.Routes.SETUP,
+            route = AppRoutes.SETUP,
             requestCode = 11,
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)

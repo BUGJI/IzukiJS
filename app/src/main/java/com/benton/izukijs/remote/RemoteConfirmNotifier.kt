@@ -7,8 +7,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.benton.izukijs.R
+import com.benton.izukijs.core.navigation.AppRoutes
 import com.benton.izukijs.notification.NotificationIntents
-import com.benton.izukijs.ui.navigation.Routes
 
 /**
  * 远程高危操作的本地确认通知。
@@ -51,7 +51,7 @@ internal class RemoteConfirmNotifier(private val context: Context) {
         )
         val contentIntent = NotificationIntents.contentIntent(
             context = context,
-            route = Routes.REMOTE,
+            route = AppRoutes.REMOTE,
             requestCode = 12,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)

@@ -105,7 +105,8 @@ class ScriptRepository(
     fun seedBundledScripts() {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (prefs.getBoolean(KEY_SEEDED, false)) return
-        runCatching {
+        // 复制失败时不要置位：下次启动重试，避免磁盘 / 权限问题导致内置脚本永久缺失。
+        val seeded = runCatching {
             context.assets.list(BUNDLED_DIR).orEmpty()
                 .filter { it.endsWith(EXTENSION) }
                 .forEach { fileName ->
@@ -115,7 +116,8 @@ class ScriptRepository(
                         target.outputStream().use { output -> input.copyTo(output) }
                     }
                 }
-        }
+        }.isSuccess
+        if (!seeded) return
         prefs.edit().putBoolean(KEY_SEEDED, true).apply()
         bumpRevision()
     }

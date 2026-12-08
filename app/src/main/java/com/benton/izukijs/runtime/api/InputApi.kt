@@ -15,7 +15,7 @@ import com.benton.izukijs.model.Capability
 import com.benton.izukijs.model.ControlMode
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.runtime.VolumeKeyQuickStop
-import com.benton.izukijs.service.OverlayCoordinator
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import com.benton.izukijs.virtualscreen.VirtualScreenManager
 import org.json.JSONArray
 import org.json.JSONObject

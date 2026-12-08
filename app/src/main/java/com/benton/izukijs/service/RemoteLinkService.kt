@@ -16,7 +16,7 @@ import com.benton.izukijs.di.appContainer
 import com.benton.izukijs.notification.NotificationIntents
 import com.benton.izukijs.remote.RemoteLinkState
 import com.benton.izukijs.remote.RemoteLinkStatus
-import com.benton.izukijs.ui.navigation.Routes
+import com.benton.izukijs.core.navigation.AppRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -114,7 +114,7 @@ class RemoteLinkService : Service() {
         }
         val contentIntent = NotificationIntents.contentIntent(
             context = this,
-            route = Routes.REMOTE,
+            route = AppRoutes.REMOTE,
             requestCode = 11,
         )
         val stopIntent = PendingIntent.getService(

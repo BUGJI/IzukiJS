@@ -1,6 +1,5 @@
 package com.benton.izukijs.schedule
 
-import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -9,7 +8,6 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.Build
 import androidx.core.content.ContextCompat
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.time.formatMonthDayTime
@@ -28,8 +26,7 @@ class ScheduleManager(
 
     private val appContext = context.applicationContext
 
-    private val alarmManager: AlarmManager =
-        appContext.getSystemService(AlarmManager::class.java)
+    private val alarms = TriggerAlarmScheduler(appContext)
 
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var eventReceiver: BroadcastReceiver? = null
@@ -89,26 +86,21 @@ class ScheduleManager(
 
     fun schedule(schedule: Schedule) {
         val now = System.currentTimeMillis()
-        val normalized = when (schedule.kind) {
-            ScheduleKind.CRON -> {
-                val next = CronExpression.parse(schedule.cron)?.nextAfter(now)
-                if (next == null) {
-                    logBus.error("Cron 表达式无效，未保存: ${schedule.cron}")
-                    return
-                }
-                schedule.copy(triggerAtMillis = next)
-            }
-
-            ScheduleKind.TIME, ScheduleKind.INTERVAL -> schedule.copy(
-                triggerAtMillis = schedule.triggerAtMillis.coerceAtLeast(now + 1_000L),
-            )
-
-            ScheduleKind.EVENT -> schedule
+        val triggerAt = TriggerTiming.normalize(
+            kind = schedule.kind,
+            cron = schedule.cron,
+            triggerAtMillis = schedule.triggerAtMillis,
+            now = now,
+        )
+        if (triggerAt == null) {
+            logBus.error("Cron 表达式无效，未保存: ${schedule.cron}")
+            return
         }
+        val normalized = schedule.copy(triggerAtMillis = triggerAt)
         repository.upsert(normalized)
         if (normalized.kind == ScheduleKind.EVENT) {
             cancelAlarm(normalized.id)
-            logBus.info("已注册事件触发: ${normalized.scriptName} (${eventLabel(normalized.event)})")
+            logBus.info("已注册事件触发: ${normalized.scriptName} (${normalized.event.labelOrUnknown()})")
         } else {
             setAlarm(normalized, normalized.triggerAtMillis, retry = false)
             logBus.info("已安排定时: ${normalized.scriptName} @ ${formatTime(normalized.triggerAtMillis)}")
@@ -222,27 +214,12 @@ class ScheduleManager(
     }
 
     private fun setAlarm(schedule: Schedule, triggerAt: Long, retry: Boolean) {
-        val pendingIntent = pendingIntent(schedule.id, retry)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                !alarmManager.canScheduleExactAlarms()
-            ) {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-            } else {
-                alarmManager.setExactAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerAt,
-                    pendingIntent,
-                )
-            }
-        } catch (t: SecurityException) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-        }
+        alarms.schedule(triggerAt, pendingIntent(schedule.id, retry))
     }
 
     private fun cancelAlarm(id: String) {
-        alarmManager.cancel(pendingIntent(id, retry = false))
-        alarmManager.cancel(pendingIntent(id, retry = true))
+        alarms.cancel(pendingIntent(id, retry = false))
+        alarms.cancel(pendingIntent(id, retry = true))
     }
 
     private fun pendingIntent(id: String, retry: Boolean): PendingIntent {
@@ -260,11 +237,4 @@ class ScheduleManager(
     }
 
     private fun formatTime(millis: Long): String = formatMonthDayTime(millis)
-
-    private fun eventLabel(event: ScheduleEvent?): String = when (event) {
-        ScheduleEvent.CHARGING -> "充电"
-        ScheduleEvent.WIFI -> "Wi-Fi 连接"
-        ScheduleEvent.UNLOCK -> "解锁"
-        null -> "未知事件"
-    }
 }

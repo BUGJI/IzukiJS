@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,10 +87,10 @@ fun AdbSetupScreen(onBack: () -> Unit) {
     val state by manager.state.collectAsStateWithLifecycle()
     val endpoint by manager.pairingDiscovery.endpoint.collectAsStateWithLifecycle()
 
-    var host by remember { mutableStateOf(manager.preferredHost().orEmpty()) }
-    var pairPort by remember { mutableStateOf("") }
-    var pairCode by remember { mutableStateOf("") }
-    var connectPort by remember { mutableStateOf("") }
+    var host by rememberSaveable { mutableStateOf(manager.preferredHost().orEmpty()) }
+    var pairPort by rememberSaveable { mutableStateOf("") }
+    var pairCode by rememberSaveable { mutableStateOf("") }
+    var connectPort by rememberSaveable { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var manualBusy by remember { mutableStateOf(false) }

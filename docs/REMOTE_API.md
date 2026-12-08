@@ -458,7 +458,7 @@ X-Izuki-Protocol: 1
 | `session.run` | `script_id` 或 `source`；`name` `values` `run_mode` `wake` `unlock` `reuse_virtual_screen` `source_sha256` `trigger` | `run_id`；忙时 `queued` / `terminating` |
 | `session.stop` | `run_id`（可省略，表示当前） | `stopped` / `not_running` |
 | `session.status` | `run_id`（可省略） | `state` `duration_ms` `error` `log_tail` |
-| `session.env.set` | `script_id` `key` `value` | `ok`（需 `scripts` + `settings`） |
+| `session.env.set` | `script_id` `key` `value` | `ok`（需 `scripts` + `settings`；当前版本未实现） |
 
 - `source` 用于批量下发临时脚本，不写入脚本中心；运行历史只记录 `name` 与哈希。
 - `source` 与 `source_sha256` 同时提供时，设备校验哈希，不一致返回 `stale`。
@@ -508,12 +508,12 @@ X-Izuki-Protocol: 1
 
 ### 8.6 `power`
 
-| 方法 | 参数 | 授权 |
-|---|---|---|
-| `power.wake` | `op_id` | `power` |
-| `power.lock` | `op_id` | `power` |
-| `power.unlock` | `op_id` | `unlock`；复用设备上已配置的自主解锁 |
-| `power.reboot` | `op_id` `confirm_id` | `power.dangerous` + 本地确认 |
+| 方法 | 参数 | 授权 | 状态 |
+|---|---|---|---|
+| `power.wake` | `op_id` | `power` | 未实现 |
+| `power.lock` | `op_id` | `power` | 未实现 |
+| `power.unlock` | `op_id` | `unlock`；复用设备上已配置的自主解锁 | 未实现 |
+| `power.reboot` | `op_id` `confirm_id` | `power.dangerous` + 本地确认 | 未实现 |
 
 `power.unlock` 不会回传凭据；失败只返回原因（无凭据 / 后端不可用 / 解锁失败）。
 
@@ -1000,4 +1000,5 @@ server/
 - **明文连接**：`ws://` 仅用于调试；正式部署必须 `wss://`。
 - **设置热更新**：端口、令牌、语言等少数配置需要重启服务或重建 Activity，
   以 `settings.set` 返回的 `restart_required` 为准。
-- **v1 未实现**：`stream` 相关方法、音频、Root 作用域文件、远程多用户权限。
+- **当前版本未实现**：`power.*`（唤醒 / 锁屏 / 解锁 / 重启）、`session.env.set`、
+  音频、Root 作用域文件、远程多用户权限。

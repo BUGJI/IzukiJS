@@ -205,11 +205,8 @@ class DialogApi(
         if (indices != null) put("indices", indices)
     }.toString()
 
-    private fun errorJson(message: String): String = JSONObject().apply {
-        put("ok", false)
-        put("action", "error")
-        put("error", message)
-    }.toString()
+    private fun errorJson(message: String): String =
+        JsJson.error(message) { put("action", "error") }
 
     private fun Context.findActivity(): Activity? {
         var current: Context? = this

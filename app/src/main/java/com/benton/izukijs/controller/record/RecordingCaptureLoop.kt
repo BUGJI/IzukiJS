@@ -3,7 +3,7 @@ package com.benton.izukijs.controller.record
 import android.graphics.Bitmap
 import android.os.SystemClock
 import com.benton.izukijs.core.log.LogBus
-import com.benton.izukijs.service.OverlayCoordinator
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

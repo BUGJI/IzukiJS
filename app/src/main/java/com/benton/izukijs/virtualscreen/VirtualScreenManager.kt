@@ -150,7 +150,7 @@ class VirtualScreenManager(
     fun canStartBackground(): Boolean =
         available() && settingsRepository.current().backgroundAllowed
 
-    fun allowedModes(): Set<com.benton.izukijs.model.RunMode> =
+    fun allowedModes(): Set<RunMode> =
         settingsRepository.current().allowedModes
 
     fun configuredResolution(): VirtualScreenResolution =

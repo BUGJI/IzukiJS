@@ -4,6 +4,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.benton.izukijs.R
 import com.benton.izukijs.di.appContainer
+import com.benton.izukijs.runtime.RunTrigger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -68,7 +69,7 @@ class ScriptTileService : TileService() {
                         loaded.first.id,
                         loaded.first.name,
                         loaded.second,
-                        trigger = com.benton.izukijs.runtime.RunTrigger.TILE,
+                        trigger = RunTrigger.TILE,
                     )
                 }
                 updateTile()

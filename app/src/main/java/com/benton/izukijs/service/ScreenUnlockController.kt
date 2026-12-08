@@ -16,6 +16,7 @@ import com.benton.izukijs.controller.DeviceController
 import com.benton.izukijs.controller.GesturePoint
 import com.benton.izukijs.controller.GestureStroke
 import com.benton.izukijs.controller.accessibility.AccessibilityController
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import com.benton.izukijs.data.UnlockSettings
 import com.benton.izukijs.data.UnlockSettingsRepository
 import com.benton.izukijs.model.Capability

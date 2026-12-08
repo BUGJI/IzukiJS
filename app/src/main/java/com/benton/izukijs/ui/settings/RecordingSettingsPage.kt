@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,7 +64,7 @@ internal fun RecordingSettingsPage(onOpenDetail: (String) -> Unit = {}) {
     var busy by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
     var stopping by remember { mutableStateOf(false) }
-    var recordingName by remember { mutableStateOf("") }
+    var recordingName by rememberSaveable { mutableStateOf("") }
     var captureScreenshots by remember { mutableStateOf(true) }
     var captureContext by remember { mutableStateOf(true) }
     var sampleIntervalMs by remember { mutableStateOf(700) }

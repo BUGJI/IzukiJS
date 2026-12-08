@@ -15,6 +15,7 @@ import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.benton.izukijs.notification.NotificationIntents
 import com.benton.izukijs.R
+import com.benton.izukijs.core.navigation.AppRoutes
 import com.benton.izukijs.di.appContainer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -134,7 +135,7 @@ class McpServerService : Service() {
         }
         val contentIntent = NotificationIntents.contentIntent(
             context = this,
-            route = com.benton.izukijs.ui.navigation.Routes.MCP,
+            route = AppRoutes.MCP,
             requestCode = 10,
         )
         val stopIntent = PendingIntent.getService(

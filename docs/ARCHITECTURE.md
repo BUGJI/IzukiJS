@@ -48,7 +48,7 @@ QuickJS 执行 JavaScript 脚本。整体不是严格 Clean Architecture，而�
 | `backup/` | 配置导出 / 导入 / 重置，按 section 注册 | `ConfigBackupManager`、`ConfigSections` |
 | `controller/` | 控制抽象、能力协商、控件树 / 胶囊 / Root / HID / ADB 后端、操作录制 | `DeviceController`、`ControllerManager`、`UiautomatorDumper` |
 | `controller/record/` | 脚本 / 用户操作录制、回放、标注、导出脚本 | `RecordingSession`、`RecordingStore`、`RecordingReplay` |
-| `core/` | 跨模块基础设施 | `LogBus`、`PerfMetrics`、`RunControl`、`AtomicFile`、`ScriptExitException`、`HttpSettings` |
+| `core/` | 跨模块基础设施 | `LogBus`、`PerfMetrics`、`RunControl`、`AtomicFile`、`ScriptExitException`、`HttpSettings`、`OverlayCoordinator`、`AppRoutes` |
 | `data/` | 脚本仓库、历史版本、环境变量、运行历史、编辑器 / 磁贴 / 解锁偏好 | `ScriptRepository`、`ScriptHistoryRepository`、`ScriptEnvRepository` |
 | `developer/` | 开发者选项与运行时阈值（超时、日志上限、录制帧数等） | `DeveloperSettings`、`DeveloperTuning` |
 | `di/` | Koin 依赖图与兼容门面 | `AppContainer`、`CoreContainer`、`ControlContainer`、`RuntimeContainer`、`McpContainer`、`appModules` |
@@ -57,7 +57,7 @@ QuickJS 执行 JavaScript 脚本。整体不是严格 Clean Architecture，而�
 | `mcp/` | MCP 服务生命周期、HTTP 传输、JSON-RPC、资源与工具 | `McpServerController`、`McpHttpHandler`、`McpProtocolHandler`、`McpToolRegistry` |
 | `remote/` | 设备主动外连、授权预设、握手与重连状态机、远程日志 | `RemoteLinkManager`、`RemoteGrant`、`RemoteConfigRepository`、`RemoteProtocol` |
 | `model/` | 纯数据模型与枚举 | `ControlMode`、`Capability`、`RunMode`、`EnvText` |
-| `notification/` | 本地通知与远程推送渠道、签名、加密 | `NotificationDispatcher`、`NotifyCrypto`、`HttpTransport` |
+| `notification/` | 本地通知与远程推送渠道、签名、加密 | `NotificationDispatcher`、`NotifySenderRegistry`、`NotifyCrypto`、`HttpTransport` |
 | `ocr/` | 本地 MLKit 与在线 OCR 路由、行聚合 | `OcrProcessor`、`LocalOcrEngine`、`OnlineOcrEngine` |
 | `pipeline/` | MaaFramework 风格 Pipeline 的解析、校验、执行、回放 | `PipelineParser`、`PipelineRunner`、`DevicePipelineActions` |
 | `privileged/` | Shizuku UserService、AIDL、隐藏 API、解锁 / 虚拟屏协议 | `VirtualScreenUserService`、`UnlockUserService`、`VirtualScreenServiceClient` |
