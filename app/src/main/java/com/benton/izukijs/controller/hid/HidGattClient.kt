@@ -272,8 +272,6 @@ class HidGattClient(
             if (!retryLogged) {
                 logBus.warn("蓝牙未开启，等待重连 HID")
                 retryLogged = true
-            } else {
-                logBus.debug("蓝牙仍未开启，继续等待重连")
             }
             _state.value = HidConnectionState.IDLE
             return
@@ -329,7 +327,7 @@ class HidGattClient(
             return
         }
         val address = lastAddress ?: return
-        if (!hasPermissions()) return
+        if (!HidReconnectPolicy.canRetry(_autoReconnect.value, false, hasPermissions(), isBluetoothEnabled())) return
         _reconnecting.value = true
         startConnect(address)
     }
@@ -345,7 +343,7 @@ class HidGattClient(
      */
     fun ensureConnected() {
         val address = lastAddress ?: return
-        if (!_autoReconnect.value || userScanning || !hasPermissions()) return
+        if (!HidReconnectPolicy.canRetry(_autoReconnect.value, userScanning, hasPermissions(), isBluetoothEnabled())) return
         when (_state.value) {
             HidConnectionState.IDLE, HidConnectionState.ERROR -> {
                 _reconnecting.value = true
@@ -456,7 +454,7 @@ class HidGattClient(
         _state.value = HidConnectionState.CONNECTING
         connectingSince = SystemClock.elapsedRealtime()
         _reconnecting.value = true
-        handler.postDelayed({ if (_autoReconnect.value) startConnect(address) }, RECONNECT_DELAY_MS)
+        handler.postDelayed({ reconnectIfNeeded() }, RECONNECT_DELAY_MS)
     }
 
     @SuppressLint("MissingPermission")

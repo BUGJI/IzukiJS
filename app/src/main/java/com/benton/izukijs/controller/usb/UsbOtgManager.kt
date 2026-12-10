@@ -18,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import android.view.InputDevice
 import android.view.Surface
@@ -153,7 +154,9 @@ class UsbOtgManager(private val context: Context) {
         _status.value = UsbOtgStatus.CONNECTING
         io.execute {
             val candidate = transfer.withLock {
-                runCatching { openSession(device, attempt) }.getOrNull()
+                runCatching { openSession(device, attempt) }.onFailure {
+                    Log.w("IzukiUsbOtg", "openSession exception: ${it.javaClass.simpleName}")
+                }.getOrNull()
             }
             main.post {
                 if (generation != attempt || selected != device) {
@@ -175,13 +178,22 @@ class UsbOtgManager(private val context: Context) {
         val opening = Session(connection, port, attempt)
         var success = false
         try {
-            if (!connection.claimInterface(port.control, false)) return null
+            // 部分 Android 内核自动绑定 CDC ACM；仅接管 CDC，不能解绑 HID 触屏接口。
+            val controlClaimed = connection.claimInterface(port.control, true)
+            Log.i("IzukiUsbOtg", "claim control (force=true): $controlClaimed")
+            if (!controlClaimed) return null
             opening.controlClaimed = true
-            if (!connection.claimInterface(port.data, false)) return null
+            val dataClaimed = connection.claimInterface(port.data, true)
+            Log.i("IzukiUsbOtg", "claim data (force=true): $dataClaimed")
+            if (!dataClaimed) return null
             opening.dataClaimed = true
-            if (connection.controlTransfer(0x21, 0x22, 3, port.control.id, null, 0, 300) != 0) return null
+            val controlResult = connection.controlTransfer(0x21, 0x22, 3, port.control.id, null, 0, 300)
+            Log.i("IzukiUsbOtg", "set control lines: $controlResult")
+            if (controlResult != 0) return null
             val nonce = nonce()
-            if (opening.exchange(UsbOtgProtocol.hello(nonce), nonce) { generation == attempt } != UsbOtgProtocol.Reply.READY) {
+            val helloReply = opening.exchange(UsbOtgProtocol.hello(nonce), nonce) { generation == attempt }
+            Log.i("IzukiUsbOtg", "hello reply: $helloReply")
+            if (helloReply != UsbOtgProtocol.Reply.READY) {
                 return null
             }
             val inputDeadline = SystemClock.elapsedRealtime() + 500
@@ -189,6 +201,7 @@ class UsbOtgManager(private val context: Context) {
                 Thread.sleep(25)
             }
             success = generation == attempt && hasTouchInput()
+            Log.i("IzukiUsbOtg", "touch input ready: $success")
             return opening.takeIf { success }
         } finally {
             if (!success) opening.close()
