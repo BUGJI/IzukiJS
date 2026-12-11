@@ -1,7 +1,10 @@
 package com.benton.izukijs.controller.usb
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsbOtgProtocolTest {
@@ -41,5 +44,68 @@ class UsbOtgProtocolTest {
         val replies = "IZUKI-READY $nonce\nIZUKI-TAP-FAILED $nonce\n"
             .mapNotNull { reader.offer(it.code) }
         assertEquals(listOf(UsbOtgProtocol.Reply.READY, UsbOtgProtocol.Reply.FAILED), replies)
+    }
+
+    @Test
+    fun emitsContactFramesMatchingFirmwareGrammar() {
+        assertEquals("IZUKI-DOWN $nonce 0000 7fff\n", UsbOtgProtocol.down(nonce, 0, 32767).decodeToString())
+        assertEquals("IZUKI-MOVE $nonce 0100 0abc\n", UsbOtgProtocol.move(nonce, 256, 2748).decodeToString())
+        assertEquals("IZUKI-UP $nonce\n", UsbOtgProtocol.up(nonce).decodeToString())
+        // 越界坐标与非法 nonce 不能编码成帧（板端也会丢弃）。
+        assertThrows(IllegalArgumentException::class.java) { UsbOtgProtocol.down(nonce, 32768, 0) }
+        assertThrows(IllegalArgumentException::class.java) { UsbOtgProtocol.move(nonce, 0, -1) }
+        assertThrows(IllegalArgumentException::class.java) { UsbOtgProtocol.up("1020304050607O80") }
+        assertThrows(IllegalArgumentException::class.java) { UsbOtgProtocol.tap("ABCDEF0123456789", 0, 0) }
+    }
+
+    @Test
+    fun readerMatchesOnlyTheExpectedVerb() {
+        val reader = UsbOtgProtocol.Reader(nonce, UsbOtgProtocol.Verb.MOVE)
+        val replies = "IZUKI-TAP-SENT $nonce\nIZUKI-DOWN-SENT $nonce\nIZUKI-MOVE-FAILED $nonce\nIZUKI-MOVE-SENT $nonce\n"
+            .mapNotNull { reader.offer(it.code) }
+        assertEquals(listOf(UsbOtgProtocol.Reply.FAILED, UsbOtgProtocol.Reply.SENT), replies)
+        val up = UsbOtgProtocol.Reader(nonce, UsbOtgProtocol.Verb.UP)
+        assertEquals(
+            listOf(UsbOtgProtocol.Reply.SENT),
+            "IZUKI-UP-SENT 0000000000000000\nIZUKI-UP-SENT $nonce\n".mapNotNull { up.offer(it.code) },
+        )
+    }
+
+    @Test
+    fun helloCapturesCapsBeforeReady() {
+        val reader = UsbOtgProtocol.Reader(nonce)
+        val replies = "IZUKI-CAPS $nonce v2 TAP DOWN MOVE UP\nIZUKI-READY $nonce\n".mapNotNull { reader.offer(it.code) }
+        assertEquals(listOf(UsbOtgProtocol.Reply.READY), replies)
+        val caps = reader.caps!!
+        assertEquals(2, caps.version)
+        assertTrue(caps.supportsContact)
+    }
+
+    @Test
+    fun legacyFirmwareHasNoCapsAndOnlyTap() {
+        val reader = UsbOtgProtocol.Reader(nonce)
+        assertEquals(UsbOtgProtocol.Reply.READY, "IZUKI-READY $nonce\n".mapNotNull { reader.offer(it.code) }.single())
+        assertNull(reader.caps)
+        assertFalse(UsbOtgProtocol.Caps.LEGACY.supportsContact)
+    }
+
+    @Test
+    fun parsesCapsStrictlyButToleratesUnknownVerbs() {
+        val future = UsbOtgProtocol.parseCaps("IZUKI-CAPS $nonce v3 TAP DOWN MOVE UP PINCH", nonce)!!
+        assertEquals(3, future.version)
+        assertTrue(future.supportsContact)
+        val partial = UsbOtgProtocol.parseCaps("IZUKI-CAPS $nonce v2 TAP DOWN", nonce)!!
+        assertFalse(partial.supportsContact)
+        // v1 即使声明了动词也不启用触点模式。
+        assertFalse(UsbOtgProtocol.parseCaps("IZUKI-CAPS $nonce v1 TAP DOWN MOVE UP", nonce)!!.supportsContact)
+        assertNull(UsbOtgProtocol.parseCaps("IZUKI-CAPS 0000000000000000 v2 TAP DOWN MOVE UP", nonce))
+        assertNull(UsbOtgProtocol.parseCaps("IZUKI-CAPS $nonce 2 TAP DOWN MOVE UP", nonce))
+        assertNull(UsbOtgProtocol.parseCaps("IZUKI-CAPS $nonce v0 TAP", nonce))
+        assertNull(UsbOtgProtocol.parseCaps("IZUKI-CAPS $nonce vx TAP", nonce))
+        assertNull(UsbOtgProtocol.parseCaps("IZUKI-CAPS $nonce", nonce))
+        // 其他 nonce 的 CAPS 不会被记入本次会话。
+        val reader = UsbOtgProtocol.Reader(nonce)
+        "IZUKI-CAPS 0000000000000000 v2 TAP DOWN MOVE UP\nIZUKI-READY $nonce\n".forEach { reader.offer(it.code) }
+        assertNull(reader.caps)
     }
 }

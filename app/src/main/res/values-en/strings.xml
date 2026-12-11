@@ -630,7 +630,7 @@
     <string name="ctrl_click_routing_follow">Follow operation priority</string>
     <string name="ctrl_click_routing_usb_only">USB OTG only</string>
     <string name="ctrl_usb_otg_enable">Route clicks only through USB OTG</string>
-    <string name="ctrl_usb_otg_description">Follows operation priority by default. USB OTG only routes coordinate clicks over USB without fallback. Use the primary screen in its default portrait orientation. Swipes, long presses, and other operations are unchanged.</string>
+    <string name="ctrl_usb_otg_description">Follows operation priority by default. USB OTG only routes coordinate clicks over USB without fallback. Use the primary screen in its default portrait orientation. Long presses and swipes also go only over USB and need protocol v2 board firmware; older firmware fails them. Complex gestures and other operations are unchanged.</string>
     <string name="ctrl_usb_otg_unsupported">This device does not support USB host mode</string>
     <string name="ctrl_usb_otg_disconnected">Disconnected. Plug in a compatible board and connect.</string>
     <string name="ctrl_usb_otg_multiple">Multiple compatible boards found. Keep only one plugged in.</string>

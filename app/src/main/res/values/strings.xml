@@ -628,7 +628,7 @@
     <string name="ctrl_click_routing_follow">沿用操作优先级</string>
     <string name="ctrl_click_routing_usb_only">仅 USB OTG</string>
     <string name="ctrl_usb_otg_enable">仅通过 USB OTG 点击</string>
-    <string name="ctrl_usb_otg_description">默认沿用操作优先级。选择仅 USB OTG 后，坐标点击仅走 USB，不回退；只支持默认方向的竖屏主屏，不支持旋转或虚拟屏。滑动、长按等其他操作不变。</string>
+    <string name="ctrl_usb_otg_description">默认沿用操作优先级。选择仅 USB OTG 后，坐标点击仅走 USB，不回退；只支持默认方向的竖屏主屏，不支持旋转或虚拟屏。长按、滑动同样仅走 USB，需要声明协议 v2 的板端固件；旧固件返回失败。复杂手势与其他操作不变。</string>
     <string name="ctrl_usb_otg_unsupported">此设备不支持 USB 主机模式</string>
     <string name="ctrl_usb_otg_disconnected">未连接。请插入兼容板并点击连接。</string>
     <string name="ctrl_usb_otg_multiple">检测到多块兼容板，请只保留一块</string>

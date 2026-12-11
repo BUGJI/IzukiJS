@@ -34,6 +34,27 @@ enum class UsbOtgStatus {
     UNSUPPORTED, DISCONNECTED, MULTIPLE, PERMISSION_REQUIRED, PERMISSION_PENDING, CONNECTING, READY, ERROR,
 }
 
+/** 滑动 / 长按经 USB 下发的结果；除 [SENT] 外都不回退其他后端。 */
+enum class UsbOtgMotionResult {
+    /** 每条 DOWN / MOVE / UP 都收到板端 SENT（仍不等于 Android 已处理）。 */
+    SENT,
+
+    /** 未连接、无触屏输入、非默认竖屏主屏或开关已关闭。 */
+    NOT_READY,
+
+    /** 已连接但板端固件只声明 v1 TAP，无法表达按下 / 移动 / 抬起。 */
+    UNSUPPORTED_FIRMWARE,
+
+    /** 坐标越界、时长非法或超过上限。 */
+    INVALID,
+
+    /** 另一条 USB 指令正在执行。 */
+    BUSY,
+
+    /** 板端失败、无回执或执行中被取消；已尽力补发 UP。 */
+    FAILED,
+}
+
 class UsbOtgManager(private val context: Context) {
     private val usb = context.getSystemService(UsbManager::class.java)
     private val displayManager = context.getSystemService(DisplayManager::class.java)
@@ -122,6 +143,114 @@ class UsbOtgManager(private val context: Context) {
 
     fun canTap(): Boolean = session?.valid == true && portraitDisplay() != null && hasTouchInput()
 
+    /** 当前会话的板端是否声明了 DOWN / MOVE / UP（协议 v2）；未连接为 null。 */
+    fun supportsContact(): Boolean? = session?.takeIf { it.valid }?.caps?.supportsContact
+
+    fun swipe(
+        x1: Double,
+        y1: Double,
+        x2: Double,
+        y2: Double,
+        durationMs: Long,
+        stillSelected: () -> Boolean,
+    ): UsbOtgMotionResult = runMotion(stillSelected) { toAxis ->
+        UsbTouchPlanner.swipe(x1, y1, x2, y2, durationMs, toAxis)
+    }
+
+    fun press(x: Double, y: Double, durationMs: Long, stillSelected: () -> Boolean): UsbOtgMotionResult =
+        runMotion(stillSelected) { toAxis -> UsbTouchPlanner.press(x, y, durationMs, toAxis) }
+
+    /**
+     * 单触点手势：持有 [transfer] 锁按计划逐条发送，每条等回执后才发下一条。
+     * 失败、无回执或取消时补发 UP；板端另有 3000 ms 看门狗与 DTR 断开释放兜底。
+     */
+    private fun runMotion(
+        stillSelected: () -> Boolean,
+        plan: ((Double, Double) -> AxisPoint?) -> List<ScheduledCommand>?,
+    ): UsbOtgMotionResult {
+        if (Looper.myLooper() == Looper.getMainLooper()) return UsbOtgMotionResult.NOT_READY
+        if (!transfer.tryLock()) return UsbOtgMotionResult.BUSY
+        try {
+            val current = session ?: return UsbOtgMotionResult.NOT_READY
+            if (!current.valid || !hasTouchInput()) return UsbOtgMotionResult.NOT_READY
+            if (!current.caps.supportsContact) return UsbOtgMotionResult.UNSUPPORTED_FIRMWARE
+            val display = portraitDisplay() ?: return UsbOtgMotionResult.NOT_READY
+            val metrics = displayMetrics(display)
+            val width = metrics.widthPixels
+            val height = metrics.heightPixels
+            val commands = plan { x, y ->
+                val axisX = UsbOtgProtocol.axis(x, width)
+                val axisY = UsbOtgProtocol.axis(y, height)
+                if (axisX == null || axisY == null) null else AxisPoint(axisX, axisY)
+            } ?: return UsbOtgMotionResult.INVALID
+            val selected = { session === current && generation == current.generation && current.valid && stillSelected() }
+            val samePortrait = {
+                portraitDisplay()?.let { displayMetrics(it) }?.let { it.widthPixels == width && it.heightPixels == height } == true
+            }
+            if (Thread.currentThread().isInterrupted || !selected()) return UsbOtgMotionResult.NOT_READY
+            val outcome = runCatching {
+                UsbTouchRunner(SessionLink(current, selected), SystemTouchClock).run(commands) {
+                    Thread.currentThread().isInterrupted || !selected() || !samePortrait()
+                }
+            }.getOrDefault(UsbTouchOutcome.NO_REPLY)
+            if (outcome == UsbTouchOutcome.NO_REPLY) {
+                current.valid = false
+                main.post { if (session === current) reset(UsbOtgStatus.ERROR) }
+            }
+            return when (outcome) {
+                UsbTouchOutcome.SENT -> if (session === current) UsbOtgMotionResult.SENT else UsbOtgMotionResult.FAILED
+                UsbTouchOutcome.REJECTED -> UsbOtgMotionResult.INVALID
+                else -> UsbOtgMotionResult.FAILED
+            }
+        } finally {
+            transfer.unlock()
+        }
+    }
+
+    /** 调用方已持有 [transfer] 锁，[Session.close] 不会与之并发。 */
+    private class SessionLink(private val session: Session, private val selected: () -> Boolean) : UsbTouchLink {
+        override fun send(command: UsbTouchCommand): Boolean? {
+            val nonce = nonce()
+            val (bytes, verb) = when (command) {
+                is UsbTouchCommand.Down -> UsbOtgProtocol.down(nonce, command.point.x, command.point.y) to UsbOtgProtocol.Verb.DOWN
+                is UsbTouchCommand.Move -> UsbOtgProtocol.move(nonce, command.point.x, command.point.y) to UsbOtgProtocol.Verb.MOVE
+                UsbTouchCommand.Up -> UsbOtgProtocol.up(nonce) to UsbOtgProtocol.Verb.UP
+            }
+            return reply(session.exchange(bytes, UsbOtgProtocol.Reader(nonce, verb), selected))
+        }
+
+        override fun release(): Boolean? {
+            // 脚本停止会中断线程；先清掉中断标记保证 UP 真正发出，再恢复。
+            val interrupted = Thread.interrupted()
+            try {
+                val nonce = nonce()
+                return reply(runCatching {
+                    session.exchange(UsbOtgProtocol.up(nonce), UsbOtgProtocol.Reader(nonce, UsbOtgProtocol.Verb.UP)) { true }
+                }.getOrNull())
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt()
+            }
+        }
+
+        private fun reply(value: UsbOtgProtocol.Reply?): Boolean? = when (value) {
+            UsbOtgProtocol.Reply.SENT -> true
+            UsbOtgProtocol.Reply.FAILED -> false
+            else -> null
+        }
+    }
+
+    private object SystemTouchClock : UsbTouchClock {
+        override fun nowMs(): Long = SystemClock.elapsedRealtime()
+
+        override fun sleepMs(ms: Long) {
+            try {
+                Thread.sleep(ms)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+    }
+
     fun tap(x: Double, y: Double, stillSelected: () -> Boolean): Boolean {
         if (Looper.myLooper() == Looper.getMainLooper() || !transfer.tryLock()) return false
         try {
@@ -138,7 +267,9 @@ class UsbOtgManager(private val context: Context) {
             ) return false
             val nonce = nonce()
             val reply = runCatching {
-                current.exchange(UsbOtgProtocol.tap(nonce, axisX, axisY), nonce) { session === current && stillSelected() }
+                current.exchange(UsbOtgProtocol.tap(nonce, axisX, axisY), UsbOtgProtocol.Reader(nonce)) {
+                    session === current && stillSelected()
+                }
             }.getOrNull()
             if (reply == null || reply == UsbOtgProtocol.Reply.READY) {
                 current.valid = false
@@ -191,11 +322,14 @@ class UsbOtgManager(private val context: Context) {
             Log.i("IzukiUsbOtg", "set control lines: $controlResult")
             if (controlResult != 0) return null
             val nonce = nonce()
-            val helloReply = opening.exchange(UsbOtgProtocol.hello(nonce), nonce) { generation == attempt }
-            Log.i("IzukiUsbOtg", "hello reply: $helloReply")
+            val hello = UsbOtgProtocol.Reader(nonce)
+            val helloReply = opening.exchange(UsbOtgProtocol.hello(nonce), hello) { generation == attempt }
+            Log.i("IzukiUsbOtg", "hello reply: $helloReply caps: ${hello.caps}")
             if (helloReply != UsbOtgProtocol.Reply.READY) {
                 return null
             }
+            // 没有 CAPS 行的旧固件只支持 TAP；滑动 / 长按会明确失败而不是用点击模拟。
+            opening.caps = hello.caps ?: UsbOtgProtocol.Caps.LEGACY
             val inputDeadline = SystemClock.elapsedRealtime() + 500
             while (generation == attempt && !hasTouchInput() && SystemClock.elapsedRealtime() < inputDeadline) {
                 Thread.sleep(25)
@@ -267,12 +401,12 @@ class UsbOtgManager(private val context: Context) {
 
     private class Session(val connection: UsbDeviceConnection, val port: Port, val generation: Long) {
         @Volatile var valid = true
+        @Volatile var caps: UsbOtgProtocol.Caps = UsbOtgProtocol.Caps.LEGACY
         var dataClaimed = false
         var controlClaimed = false
 
-        fun exchange(bytes: ByteArray, nonce: String, valid: () -> Boolean): UsbOtgProtocol.Reply? {
+        fun exchange(bytes: ByteArray, reader: UsbOtgProtocol.Reader, valid: () -> Boolean): UsbOtgProtocol.Reply? {
             if (!valid() || connection.bulkTransfer(port.output, bytes, bytes.size, 300) != bytes.size) return null
-            val reader = UsbOtgProtocol.Reader(nonce)
             val buffer = ByteArray(64)
             val until = SystemClock.elapsedRealtime() + 700
             while (valid() && !Thread.currentThread().isInterrupted && SystemClock.elapsedRealtime() < until) {

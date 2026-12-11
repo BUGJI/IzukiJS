@@ -11,6 +11,7 @@ import com.benton.izukijs.controller.ImeStateProbe
 import com.benton.izukijs.controller.TextInputMethod
 import com.benton.izukijs.controller.record.RecordingSuppression
 import com.benton.izukijs.controller.usb.UsbOtgManager
+import com.benton.izukijs.controller.usb.UsbOtgMotionResult
 import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.model.Capability
 import com.benton.izukijs.model.ControlMode
@@ -95,9 +96,42 @@ class InputApi(
         return ok
     }
 
+    /**
+     * 「仅 USB OTG」开启时的长按 / 滑动：需要声明 DOWN / MOVE / UP 的 v2 固件。
+     * 旧固件、未就绪或失败都返回 false，不用点击模拟，也不回退其他后端。
+     */
+    private fun usbMotion(
+        label: String,
+        durationMillis: Double,
+        send: (UsbOtgManager, Long, () -> Boolean) -> UsbOtgMotionResult,
+    ): Boolean {
+        val manager = usbOtg
+        val result = when {
+            !durationMillis.isFinite() || durationMillis < 0 -> UsbOtgMotionResult.INVALID
+            manager == null || !isUsbOtgReady() -> UsbOtgMotionResult.NOT_READY
+            else -> OverlayCoordinator.withoutOverlay {
+                send(manager, durationMillis.toLong()) { usbClickEnabled() && controllers.targetDisplayId == null }
+            }
+        }
+        when (result) {
+            UsbOtgMotionResult.SENT -> logBus.debug("USB OTG $label：板端已发送")
+            UsbOtgMotionResult.UNSUPPORTED_FIRMWARE ->
+                logBus.warn("USB OTG $label：板端固件只支持点击（缺少协议 v2 的 DOWN/MOVE/UP），请更新固件；不回退其他后端")
+            UsbOtgMotionResult.INVALID ->
+                logBus.warn("USB OTG $label：坐标越界或时长无效（0~60000 ms），未发送")
+            UsbOtgMotionResult.BUSY -> logBus.debug("USB OTG $label：另一条 USB 指令执行中，未发送")
+            UsbOtgMotionResult.NOT_READY -> logBus.debug("USB OTG $label：USB 未就绪或非默认竖屏主屏，不回退其他后端")
+            UsbOtgMotionResult.FAILED -> logBus.debug("USB OTG $label：未确认完成，已尝试抬起，不回退其他后端")
+        }
+        return result == UsbOtgMotionResult.SENT
+    }
+
     @JavascriptInterface
     fun longClick(x: Double, y: Double, durationMillis: Double): Boolean {
         consecutiveBacks = 0
+        if (usbClickEnabled()) {
+            return usbMotion("长按", durationMillis) { usb, ms, selected -> usb.press(x, y, ms, selected) }
+        }
         val controller = gestureController()
         val ok = controller?.let {
             withoutOverlayOnMainDisplay {
@@ -113,6 +147,9 @@ class InputApi(
     /** 显式长按主屏；用于虚拟屏目标激活时的 `target=main`。 */
     fun longClickOnMainDisplay(x: Double, y: Double, durationMillis: Double): Boolean {
         consecutiveBacks = 0
+        if (usbClickEnabled()) {
+            return usbMotion("长按", durationMillis) { usb, ms, selected -> usb.press(x, y, ms, selected) }
+        }
         val controller = mainDisplayController()
         val ok = controller?.let {
             OverlayCoordinator.withoutOverlay {
@@ -144,6 +181,9 @@ class InputApi(
         durationMillis: Double,
     ): Boolean {
         consecutiveBacks = 0
+        if (usbClickEnabled()) {
+            return usbMotion("滑动", durationMillis) { usb, ms, selected -> usb.swipe(x1, y1, x2, y2, ms, selected) }
+        }
         val controller = gestureController()
         val ok = controller?.let {
             withoutOverlayOnMainDisplay {
