@@ -321,13 +321,21 @@ class UsbOtgManager(private val context: Context) {
             val controlResult = connection.controlTransfer(0x21, 0x22, 3, port.control.id, null, 0, 300)
             Log.i("IzukiUsbOtg", "set control lines: $controlResult")
             if (controlResult != 0) return null
-            val nonce = nonce()
-            val hello = UsbOtgProtocol.Reader(nonce)
-            val helloReply = opening.exchange(UsbOtgProtocol.hello(nonce), hello) { generation == attempt }
-            Log.i("IzukiUsbOtg", "hello reply: $helloReply caps: ${hello.caps}")
-            if (helloReply != UsbOtgProtocol.Reply.READY) {
-                return null
+            // 板端在 DTR 拉起时会清空缓冲、忙于释放上一次触点时不回执：HELLO 失败重试几次。
+            var hello: UsbOtgProtocol.Reader? = null
+            for (round in 1..HELLO_ATTEMPTS) {
+                if (generation != attempt) return null
+                val nonce = nonce()
+                val reader = UsbOtgProtocol.Reader(nonce)
+                val helloReply = opening.exchange(UsbOtgProtocol.hello(nonce), reader) { generation == attempt }
+                Log.i("IzukiUsbOtg", "hello #$round reply: $helloReply caps: ${reader.caps}")
+                if (helloReply == UsbOtgProtocol.Reply.READY) {
+                    hello = reader
+                    break
+                }
+                if (round < HELLO_ATTEMPTS) Thread.sleep(HELLO_RETRY_DELAY_MS)
             }
+            if (hello == null) return null
             // 没有 CAPS 行的旧固件只支持 TAP；滑动 / 长按会明确失败而不是用点击模拟。
             opening.caps = hello.caps ?: UsbOtgProtocol.Caps.LEGACY
             val inputDeadline = SystemClock.elapsedRealtime() + 500
@@ -410,8 +418,11 @@ class UsbOtgManager(private val context: Context) {
             val buffer = ByteArray(64)
             val until = SystemClock.elapsedRealtime() + 700
             while (valid() && !Thread.currentThread().isInterrupted && SystemClock.elapsedRealtime() < until) {
+                val started = SystemClock.elapsedRealtime()
                 val count = connection.bulkTransfer(port.input, buffer, buffer.size, 80)
                 for (index in 0 until count) reader.offer(buffer[index].toInt() and 0xff)?.let { return it }
+                // 拔出后读会立即返回 -1；不让循环在剩余时间里空转占满 CPU。
+                if (count < 0 && SystemClock.elapsedRealtime() - started < 10) SystemClock.sleep(10)
             }
             return null
         }
@@ -438,6 +449,8 @@ class UsbOtgManager(private val context: Context) {
         private const val EXTRA_GENERATION = "com.benton.izukijs.usb.OTG_GENERATION"
         internal const val USB_OTG_VID = 0x303a
         internal const val USB_OTG_PID = 0x4003
+        private const val HELLO_ATTEMPTS = 3
+        private const val HELLO_RETRY_DELAY_MS = 150L
 
         private fun nonce(): String = UUID.randomUUID().toString().replace("-", "").take(16)
 

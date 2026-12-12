@@ -11,7 +11,8 @@ import kotlin.math.roundToInt
  */
 internal object UsbOtgProtocol {
     const val AXIS_MAX = 32767
-    private const val MAX_LINE = 64
+    /** 留足余量：CAPS 行随固件新增动词变长，超长行会被整行丢弃并退回 v1。 */
+    private const val MAX_LINE = 160
 
     enum class Verb(val wire: String, val hasCoordinates: Boolean) {
         TAP("TAP", true),

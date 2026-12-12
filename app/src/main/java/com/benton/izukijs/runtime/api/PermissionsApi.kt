@@ -23,6 +23,8 @@ class PermissionsApi(
     private val virtualScreen: VirtualScreenManager? = null,
     private val runModeProvider: () -> RunMode = { RunMode.FOREGROUND },
     private val usbOtgReady: () -> Boolean = { false },
+    /** 「仅 USB OTG」是否开启：开启后主屏点击 / 长按 / 滑动只走 USB，不回退其他后端。 */
+    private val usbOnly: () -> Boolean = { false },
 ) {
 
     @JavascriptInterface
@@ -120,7 +122,8 @@ class PermissionsApi(
         if (usesVirtualDisplay()) {
             controllers.controllerFor(Capability.GESTURE) != null
         } else {
-            existingInputReady() || usbOtg()
+            // 仅 USB 时其他后端不会被用来点击，就绪与否只看 USB 板。
+            if (usbOnly()) usbOtg() else existingInputReady()
         }
 
     private fun existingInputReady(): Boolean =

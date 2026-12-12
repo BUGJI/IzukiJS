@@ -31,11 +31,27 @@ class UsbOtgProtocolTest {
     @Test
     fun rejectsStaleAndMalformedRepliesAndRequiresNewline() {
         val reader = UsbOtgProtocol.Reader(nonce)
-        val malformed = "IZUKI-TAP-SENT 0000000000000000\n" + "x".repeat(65) +
+        val malformed = "IZUKI-TAP-SENT 0000000000000000\n" + "x".repeat(161) +
             "IZUKI-TAP-SENT $nonce\n" + "\u0000IZUKI-TAP-SENT $nonce\n"
         malformed.forEach { assertNull(reader.offer(it.code)) }
         "IZUKI-TAP-SENT $nonce".forEach { assertNull(reader.offer(it.code)) }
         assertEquals(UsbOtgProtocol.Reply.SENT, reader.offer('\n'.code))
+    }
+
+    @Test
+    fun parsesFirmwareCapsLineAndLongerFutureCapsLine() {
+        // 与 firmware/usb_otg_hid/izuki_otg_core.h 的 IZUKI_OTG_CAPS 一致。
+        val current = UsbOtgProtocol.Reader(nonce)
+        val currentReplies = "IZUKI-CAPS $nonce v2 TAP DOWN MOVE UP BOOTLOADER\nIZUKI-READY $nonce\n"
+            .mapNotNull { current.offer(it.code) }
+        assertEquals(listOf(UsbOtgProtocol.Reply.READY), currentReplies)
+        assertEquals(true, current.caps?.supportsContact)
+
+        // 固件以后多几个动词，CAPS 行超过 64 字符也不能被丢弃。
+        val future = UsbOtgProtocol.Reader(nonce)
+        "IZUKI-CAPS $nonce v2 TAP DOWN MOVE UP BOOTLOADER PING STATUS MULTITOUCH\nIZUKI-READY $nonce\n"
+            .forEach { future.offer(it.code) }
+        assertEquals(true, future.caps?.supportsContact)
     }
 
     @Test

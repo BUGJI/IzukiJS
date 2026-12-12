@@ -96,6 +96,8 @@ class ScriptApiEnvironment(
         // bundle 由脚本与 MCP 共享；每次 run 绑定新环境时清空跨 run 的输入 / 前台缓存。
         inputApi.resetRunState()
         appApi.resetRunState()
+        // bind 在脚本线程上执行：让本线程的 USB 长按 / 滑动跟随本次 run 的停止请求。
+        inputApi.bindExitCheck(exitRequested)
 
         bridge.appendGlobal(ctx, globalApi)
         bridge.appendGlobal(ctx, inputApi)
@@ -112,6 +114,7 @@ class ScriptApiEnvironment(
                 virtualScreen,
                 { runMode },
                 inputApi::isUsbOtgReady,
+                inputApi::isUsbOnly,
             ),
             "permissions",
         )
