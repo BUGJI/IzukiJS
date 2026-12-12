@@ -41,7 +41,12 @@ import com.benton.izukijs.ui.theme.LocalIzukiExtraColors
  * 顶部状态头：并排展示「读取」「操作」两个维度的整体授权状态。
  */
 @Composable
-internal fun PermissionStatusHeader(readReady: Boolean, operateReady: Boolean) {
+internal fun PermissionStatusHeader(
+    readReady: Boolean,
+    operateReady: Boolean,
+    onReadClick: () -> Unit,
+    onOperateClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -49,18 +54,25 @@ internal fun PermissionStatusHeader(readReady: Boolean, operateReady: Boolean) {
         PermissionStatusPill(
             label = stringResource(R.string.perm_group_read),
             ready = readReady,
+            onClick = onReadClick,
             modifier = Modifier.weight(1f),
         )
         PermissionStatusPill(
             label = stringResource(R.string.perm_group_operate),
             ready = operateReady,
+            onClick = onOperateClick,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
 @Composable
-internal fun PermissionStatusPill(label: String, ready: Boolean, modifier: Modifier = Modifier) {
+internal fun PermissionStatusPill(
+    label: String,
+    ready: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val extra = LocalIzukiExtraColors.current
     val container = if (ready) extra.successContainer else MaterialTheme.colorScheme.surfaceVariant
     val content = if (ready) extra.success else MaterialTheme.colorScheme.onSurfaceVariant
@@ -68,6 +80,7 @@ internal fun PermissionStatusPill(label: String, ready: Boolean, modifier: Modif
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(container)
+            .clickable(role = Role.Tab, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

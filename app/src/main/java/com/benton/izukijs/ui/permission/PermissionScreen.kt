@@ -388,7 +388,16 @@ fun PermissionScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth().widthIn(max = 840.dp)) {
                     Spacer(Modifier.height(16.dp))
-                    PermissionStatusHeader(readReady = readReady, operateReady = operateReady)
+                    PermissionStatusHeader(
+                        readReady = readReady,
+                        operateReady = operateReady,
+                        onReadClick = {
+                            scope.launch { pagerState.animateScrollToPage(PermissionGroup.READ.ordinal) }
+                        },
+                        onOperateClick = {
+                            scope.launch { pagerState.animateScrollToPage(PermissionGroup.OPERATE.ordinal) }
+                        },
+                    )
                     Spacer(Modifier.height(16.dp))
                     PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
                         PermissionGroup.entries.forEachIndexed { index, group ->
