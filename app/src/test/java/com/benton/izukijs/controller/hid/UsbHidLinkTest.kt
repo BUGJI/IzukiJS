@@ -2,7 +2,9 @@ package com.benton.izukijs.controller.hid
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsbHidLinkTest {
@@ -21,6 +23,16 @@ class UsbHidLinkTest {
         assertNull(UsbHidLink.parseFirmwareVersion("Izuki Control fw="))
         assertNull(UsbHidLink.parseFirmwareVersion("Izuki Control fw=0.1.0 extra"))
         assertNull(UsbHidLink.parseFirmwareVersion(null))
+    }
+
+    @Test
+    fun matchesBoardBeforeAndAfterPermission() {
+        assertTrue(UsbHidLink.matchesBoard(0x303a, 0x4004, "Izuki USB HID"))
+        // 未授权时部分系统读不到产品名：按 VID/PID 放行。
+        assertTrue(UsbHidLink.matchesBoard(0x303a, 0x4004, null))
+        assertFalse(UsbHidLink.matchesBoard(0x303a, 0x4004, "Other"))
+        assertFalse(UsbHidLink.matchesBoard(0x303a, 0x4003, "Izuki USB OTG HID"))
+        assertFalse(UsbHidLink.matchesBoard(0x303a, 0x4003, null))
     }
 
     @Test

@@ -424,8 +424,21 @@ class UsbHidLink(
         private const val WRITE_TIMEOUT_MS = 300
         private const val MAX_PENDING_WRITES = 256
 
-        internal fun isBoard(device: UsbDevice): Boolean =
-            device.vendorId == VID && device.productId == PID && device.productName == PRODUCT_NAME
+        internal fun isBoard(device: UsbDevice): Boolean {
+            val name = runCatching { device.productName }.getOrNull()
+            val match = matchesBoard(device.vendorId, device.productId, name)
+            if (!match && device.vendorId == VID && device.productId == PID) {
+                Log.w(TAG, "303a:4004 rejected: productName=$name")
+            }
+            return match
+        }
+
+        /**
+         * 认板子：VID/PID 必须对上；产品名在拿到 USB 权限前可能读不到（部分系统返回 null），
+         * 读不到时先放行，读到了就必须逐字一致（打开时再按接口结构核对一遍）。
+         */
+        internal fun matchesBoard(vendorId: Int, productId: Int, productName: String?): Boolean =
+            vendorId == VID && productId == PID && (productName == null || productName == PRODUCT_NAME)
 
         /** `Izuki Control fw=0.1.0` → `0.1.0`；没有或格式不对返回 null。 */
         internal fun parseFirmwareVersion(interfaceName: String?): String? =
