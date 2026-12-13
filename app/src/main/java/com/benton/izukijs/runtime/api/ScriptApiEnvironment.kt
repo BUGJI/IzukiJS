@@ -73,6 +73,7 @@ class ScriptApiEnvironment(
             logBus,
             runBundle.ocrProcessor,
             screenFrames = runBundle.screenFrames,
+            isExitRequested = { exitRequested() },
         )
     }
     private val imageApi by imageApiDelegate

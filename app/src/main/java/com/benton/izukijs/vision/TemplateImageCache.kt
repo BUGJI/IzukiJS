@@ -22,9 +22,21 @@ internal object TemplateImageCache {
     private val lock = Any()
     private val entries = LinkedHashMap<String, Entry>(16, 0.75f, true)
 
+    /**
+     * 临时容量下限：`images.matchBatch` 一批模板数超过开发者选项容量时（例如 0–9 十张数字），
+     * 按容量淘汰会让每轮都重新读盘 + 预处理。批量入口按本批需要的条目数抬高下限，
+     * 超过 [reserveTtlNanos] 没有再次续期就失效、下次 trim 时回落到原容量，不会永久占内存。
+     */
+    private var reservedEntries = 0
+    private var reservedUntilNanos = 0L
+
     internal class Entry(val lastModified: Long, val mat: Mat) {
         var refs: Int = 0
         var retired: Boolean = false
+
+        /** 模板是否纯色（零方差）的缓存结果；null 表示尚未计算。Mat 不变，算一次即可。 */
+        @Volatile
+        var constant: Boolean? = null
     }
 
     /** 一次批量取用的租约；使用完必须调用 [release]。 */
@@ -105,6 +117,23 @@ internal object TemplateImageCache {
         Lease(listOf(entry.mat), listOf(entry))
     }
 
+    /**
+     * 在 [ttlMs] 内让缓存至少能容纳 [count] 个条目（上限 [MAX_RESERVED_ENTRIES]）；重复调用会续期。
+     * 只抬高下限，不影响开发者选项本身。
+     */
+    fun reserve(count: Int, ttlMs: Long = DEFAULT_RESERVE_TTL_MS) {
+        synchronized(lock) {
+            val now = System.nanoTime()
+            val active = reservedUntilNanos - now > 0
+            val wanted = count.coerceIn(0, MAX_RESERVED_ENTRIES)
+            reservedEntries = if (active) maxOf(reservedEntries, wanted) else wanted
+            reservedUntilNanos = now + ttlMs.coerceAtLeast(0L) * 1_000_000L
+        }
+    }
+
+    const val MAX_RESERVED_ENTRIES = 128
+    const val DEFAULT_RESERVE_TTL_MS = 60_000L
+
     fun release(lease: Lease) {
         synchronized(lock) {
             for (entry in lease.entries) {
@@ -134,7 +163,13 @@ internal object TemplateImageCache {
 
     /** 淘汰未租用的最老条目；使用中的条目保留到 [release] 后再处理。 */
     private fun trim() {
-        val maxEntries = DeveloperTuning.current.visionTemplateCacheEntries.coerceAtLeast(1)
+        val reserved = if (reservedEntries > 0 && reservedUntilNanos - System.nanoTime() > 0) {
+            reservedEntries
+        } else {
+            reservedEntries = 0
+            0
+        }
+        val maxEntries = maxOf(DeveloperTuning.current.visionTemplateCacheEntries.coerceAtLeast(1), reserved)
         if (entries.size <= maxEntries) return
         val iterator = entries.entries.iterator()
         while (entries.size > maxEntries && iterator.hasNext()) {

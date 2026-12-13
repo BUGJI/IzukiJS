@@ -651,8 +651,13 @@ var code = selector.codegen("text=登录");
 
 `color` 与 A01 序点的 inRange 预处理一致：模板与屏幕区域都转成单通道掩码，R / G / B 三个通道都落在
 「目标色 ± 容差」内的像素为 255，否则为 0，再按 `TM_CCOEFF_NORMED` 匹配。适合固定配色的数字 / 文字
-（背景、描边、抗锯齿颜色不同时比灰度 / 二值更稳）。模板过滤后若是纯色（全 0 或全 255），分数无意义，
-这张模板始终不命中，调试日志会提示检查 `color` / `colorTolerance`。
+（背景、描边、抗锯齿颜色不同时比灰度 / 二值更稳）。
+
+**纯色模板一律拒绝**（任何 `preprocess`，包括 `raw`）：`TM_CCOEFF_NORMED` 对零方差模板会把整张结果填成 1.0，
+任意位置都「命中」。因此预处理后（例如目标色不在模板中、`colorTolerance: 255`、`binary` 阈值过高 / 过低、
+或模板本身就是纯色块）模板为纯色时，`findImage` 返回 `null`、`findAllImages` 返回 `[]`，并对每张模板警告一次；
+纯色块请改用 `images.findColor`。只有 `coarse` 的缩小模板退化为纯色时自动改走全尺寸匹配。
+纯色的屏幕区域配非纯色模板得分为 0，不会误命中。
 
 选项无效（未知 `preprocess`、`color` 缺失或非法、容差 / 相似度不是数字）时记录警告，`findImage` 返回 `null`、
 `findAllImages` 返回 `[]`。
@@ -681,7 +686,7 @@ var hit = images.findImage("/sdcard/tpl/digit7.png", 0.8, { x: 300, y: 900, widt
 
 | 字段 | 说明 |
 |---|---|
-| `id` | 结果里原样返回，默认为该项下标字符串 `"0"`、`"1"`… |
+| `id` | 结果里原样返回并保留类型（传数字 `7` 返回数字 `7`，传 `"7"` 返回字符串）；省略时为该项下标（数字 `0`、`1`…） |
 | `path` | 模板路径，必填 |
 | `threshold` | 阈值，默认 `0.8` |
 | `region` | `{x, y, width, height}`（也接受 `w` / `h`），省略时整屏；越界部分裁剪，规则同 `findImage` |
@@ -701,7 +706,7 @@ var hit = images.findImage("/sdcard/tpl/digit7.png", 0.8, { x: 300, y: 900, widt
   results: [
     { id: "7", ok: true, matches: [{ x, y, confidence }], best: { x, y, confidence } },
     { id: "8", ok: true, matches: [], best: { x: 512, y: 960, confidence: 0.41 } },
-    { id: "9", ok: false, reason: "TEMPLATE_MISSING" }
+    { id: 9, ok: false, reason: "TEMPLATE_MISSING" }
   ]
 }
 ```
@@ -711,20 +716,25 @@ var hit = images.findImage("/sdcard/tpl/digit7.png", 0.8, { x: 300, y: 900, widt
 - `best` 是匹配矩阵的全局最大值，**低于阈值时也给出**，便于脚本比较最佳 / 次佳模板的分差；分数为
   NaN（例如颜色过滤后模板或区域为纯色）时为 `null`。`coarse` 粗搜直接拒绝时没有全尺寸分数，`best` 也为 `null`。
 - 单项失败不影响其它项，`reason` 取值：`TEMPLATE_MISSING`（未给 `path` 或文件不存在 / 无法解码）、
-  `REGION_INVALID`、`TEMPLATE_LARGER_THAN_REGION`、`OPTIONS_INVALID`、`MATCH_FAILED`。
+  `REGION_INVALID`、`TEMPLATE_LARGER_THAN_REGION`、`TEMPLATE_CONSTANT`（预处理后模板为纯色，见上文）、
+  `OPTIONS_INVALID`、`MATCH_FAILED`。
 - 整体失败返回 `{ ok: false, reason }`：`ITEMS_INVALID`（不是非空数组 / JSON 无法解析）、`TOO_MANY_ITEMS`
   （超过 64 项；不会截断，避免结果与 items 错位）、`OPTIONS_INVALID`、`CAPTURE_FAILED`、`IMAGE_UNREADABLE`
-  （`options.path` 读不出）、`OPENCV_UNAVAILABLE`；门面层另有 `UNSUPPORTED`（旧版本原生层没有该方法）、
+  （`options.path` 读不出）、`OPENCV_UNAVAILABLE`、`STOPPED`（脚本被停止：每项开始前检查停止请求，
+  停止时丢弃已完成的部分结果并释放全部资源）；门面层另有 `UNSUPPORTED`（旧版本原生层没有该方法）、
   `PARSE_FAILED`。不会抛异常。
 - 同一区域 + 同一预处理（`color` 含目标色与容差）的屏幕预处理只做一次，10 张同区域同预处理的数字模板
-  只预处理那块区域一次。截图同样经悬浮层隐藏逻辑，与 `findImage` 一致。
-- 模板仍走进程级模板缓存，默认容量 8 格；一批模板超过 8 张（例如 0–9 十张数字）时，
-  建议在开发者选项把「模板缓存数量」调到不小于模板数，否则每轮都会重新读盘 / 预处理部分模板。
+  只预处理那块区域一次。这份帧内缓存有 64 MiB 预算，超出时在两项之间释放最久未用的区域；
+  被释放的区域下次用到时重新预处理，结果不变。截图同样经悬浮层隐藏逻辑，与 `findImage` 一致。
+- 模板仍走进程级模板缓存（开发者选项「模板缓存数量」，默认 8 格）。一批需要的模板条目多于容量时
+  （例如 0–9 十张数字），`matchBatch` 会临时把容量下限抬到本批所需条目数（每个「路径 + 预处理 + baseWidth」
+  一格，单结果 `coarse` 再加一格，最多 128），每次调用续期 60 秒；60 秒内没有再调用就回落到设置值。
+  因此循环读倒计时不会每轮重新读盘 / 预处理。
 
 ```js
 var digits = [];
 for (var d = 0; d <= 9; d++) {
-  digits.push({ id: String(d), path: "/sdcard/tpl/d" + d + ".png", threshold: 0.8, limit: 4,
+  digits.push({ id: d, path: "/sdcard/tpl/d" + d + ".png", threshold: 0.8, limit: 4,
     region: { x: 300, y: 900, w: 480, h: 120 }, preprocess: "color", color: "#FFFFFF" });
 }
 var r = images.matchBatch(digits);

@@ -11,7 +11,8 @@ data class BatchRegion(val x: Int, val y: Int, val width: Int?, val height: Int?
  * 其余字段此时没有意义。
  */
 data class BatchItem(
-    val id: String,
+    /** 原样返回给脚本的 id：给出时保留 JSON 类型（字符串 / 数字等），未给时为下标（数字）。 */
+    val id: Any,
     val path: String,
     val threshold: Double,
     val region: BatchRegion?,
@@ -46,6 +47,11 @@ object MatchBatchPlan {
     const val REASON_CAPTURE_FAILED = "CAPTURE_FAILED"
     const val REASON_IMAGE_UNREADABLE = "IMAGE_UNREADABLE"
     const val REASON_OPENCV_UNAVAILABLE = "OPENCV_UNAVAILABLE"
+    const val REASON_TEMPLATE_CONSTANT = "TEMPLATE_CONSTANT"
+    const val REASON_STOPPED = "STOPPED"
+
+    /** 一帧内区域预处理缓存的字节预算；超出时在项与项之间淘汰最久未用的条目。 */
+    const val FRAME_CACHE_BUDGET_BYTES = 64L * 1024 * 1024
 
     /**
      * 解析 items JSON 数组。[maxMatches] 为单项 `limit` 上限（开发者选项「找图最大结果数」）。
@@ -72,7 +78,14 @@ object MatchBatchPlan {
 
     private fun parseItem(value: Any?, index: Int, maxMatches: Int): BatchItem {
         val obj = value as? JSONObject
-        val id = obj?.takeIf { it.has("id") && !it.isNull("id") }?.optString("id") ?: index.toString()
+        // 保留原始 JSON 类型：脚本传数字 7 就拿回数字 7，便于直接当下标 / 数字使用。
+        // 小数在 Android 的 org.json 是 Double、JVM 版可能是 BigDecimal，统一成 Double，两端行为一致。
+        val id: Any = when (val raw = obj?.takeIf { it.has("id") && !it.isNull("id") }?.opt("id")) {
+            null -> index
+            is Int, is Long -> raw
+            is Number -> raw.toDouble()
+            else -> raw
+        }
         fun fail(reason: String, detail: String) = BatchItem(
             id = id,
             path = "",
@@ -150,4 +163,71 @@ object MatchBatchPlan {
     /** 区域预处理缓存键：同一区域 + 同一预处理只做一次（例如 10 张数字模板共用一块倒计时区域）。 */
     fun regionKey(window: MatchWindow, options: TemplateMatchOptions): String =
         "${window.x},${window.y},${window.width}x${window.height}|${TemplateMatchPlan.preprocessKey(options)}"
+
+    /**
+     * 本批需要同时留在进程级模板缓存里的条目数估计：每个不同的「路径 + 预处理 + baseWidth」一格，
+     * 单结果粗搜再加一格粗搜模板。失败项不计。用于 [TemplateImageCache.reserve]，避免默认 8 格容量下
+     * 十张数字模板每轮互相挤出缓存。
+     */
+    fun templateCacheEntries(items: List<BatchItem>): Int {
+        val keys = HashSet<String>()
+        for (item in items) {
+            if (item.failure != null) continue
+            val options = item.options
+            val base = if (options.isDefault) {
+                item.path
+            } else {
+                "${item.path}|${TemplateMatchPlan.preprocessKey(options)}|w=${options.baseWidth}"
+            }
+            keys.add(base)
+            if (options.coarse && item.limit <= 1) keys.add("$base|coarse")
+        }
+        return keys.size
+    }
+}
+
+/**
+ * 按字节预算的 LRU 记账（不持有 Mat，只记键与字节数），供 `images.matchBatch` 的帧内区域缓存使用。
+ *
+ * 淘汰只在调用方显式 [evictOverBudget] 时发生（批量匹配在两项之间调用），保证正在使用的 Mat
+ * 不会在一项匹配中途被释放。单项本身超过预算时照常完成，下一次淘汰再回收。
+ */
+class FrameCacheBudget(private val budgetBytes: Long) {
+    private val sizes = LinkedHashMap<String, Long>(16, 0.75f, true)
+
+    var totalBytes: Long = 0L
+        private set
+
+    /** 记录一次使用；新键加入时累加字节数。 */
+    fun touch(key: String, bytes: Long) {
+        val existing = sizes[key]
+        if (existing == null) {
+            val size = bytes.coerceAtLeast(0L)
+            sizes[key] = size
+            totalBytes += size
+        }
+    }
+
+    /** 超出预算时按最久未用顺序返回要淘汰的键（已从记账中移除）。 */
+    fun evictOverBudget(): List<String> {
+        if (totalBytes <= budgetBytes) return emptyList()
+        val evicted = ArrayList<String>()
+        val iterator = sizes.entries.iterator()
+        while (totalBytes > budgetBytes && iterator.hasNext()) {
+            val entry = iterator.next()
+            iterator.remove()
+            totalBytes -= entry.value
+            evicted.add(entry.key)
+        }
+        return evicted
+    }
+
+    fun remove(key: String) {
+        sizes.remove(key)?.let { totalBytes -= it }
+    }
+
+    fun clear() {
+        sizes.clear()
+        totalBytes = 0L
+    }
 }

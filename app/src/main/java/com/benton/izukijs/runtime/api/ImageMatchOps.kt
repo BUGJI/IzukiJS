@@ -9,6 +9,7 @@ import com.benton.izukijs.service.CapturedFrame
 import com.benton.izukijs.service.FrameSeqTracker
 import com.benton.izukijs.vision.BatchItem
 import com.benton.izukijs.vision.BatchParse
+import com.benton.izukijs.vision.FrameCacheBudget
 import com.benton.izukijs.vision.MatchBatchPlan
 import com.benton.izukijs.vision.MatchWindow
 import com.benton.izukijs.vision.ResizeInterpolation
@@ -28,6 +29,7 @@ import org.json.JSONObject
 import org.opencv.android.Utils
 import org.opencv.core.Core
 import org.opencv.core.Mat
+import org.opencv.core.MatOfDouble
 import org.opencv.core.Point
 import org.opencv.core.Scalar
 import org.opencv.core.Size
@@ -37,6 +39,8 @@ import org.opencv.imgproc.Imgproc
 internal class ImageMatchOps(
     private val screenshotProvider: () -> Bitmap?,
     private val logBus: LogBus,
+    /** 脚本是否已请求停止；批量找图在项与项之间检查，避免一次桥调用跑完全部模板才响应停止。 */
+    private val isExitRequested: () -> Boolean = { false },
 ) {
 
     data class Match(val x: Int, val y: Int, val confidence: Double)
@@ -220,17 +224,30 @@ internal class ImageMatchOps(
             }
         }
         val screen = frame.bitmap
+        // 本批模板数超过模板缓存容量时临时抬高下限，否则 10 张数字模板每轮都互相挤出缓存、重新读盘。
+        TemplateImageCache.reserve(MatchBatchPlan.templateCacheEntries(items))
         return try {
             val results = JSONArray()
             var hits = 0
+            var stopped = false
             PerfMetrics.measure("image.matchBatch") {
-                MatchFrame.of(screen).use { matchFrame ->
+                MatchFrame.of(screen, MatchBatchPlan.FRAME_CACHE_BUDGET_BYTES).use { matchFrame ->
                     for (item in items) {
+                        if (isExitRequested()) {
+                            stopped = true
+                            break
+                        }
                         val outcome = matchBatchItem(matchFrame, item)
                         if (outcome.matches.isNotEmpty()) hits++
                         results.put(batchItemJson(item, outcome))
+                        // 只在项与项之间淘汰：此时没有任何区域 Mat 正在被使用。
+                        matchFrame.trimToBudget()
                     }
                 }
+            }
+            if (stopped) {
+                logBus.debug("批量找图：脚本已请求停止，提前结束（完成 ${results.length()}/${items.size} 项）")
+                return batchFailure(MatchBatchPlan.REASON_STOPPED)
             }
             PerfMetrics.count("image.matchBatch.items", items.size.toLong())
             PerfMetrics.count("image.matchBatch.hit", hits.toLong())
@@ -336,7 +353,7 @@ internal class ImageMatchOps(
             TemplateImageCache.acquire(listOf(templatePath), logBus, "找图")
         } else {
             TemplateImageCache.acquireVariant(templatePath, variant, logBus, "找图") { base ->
-                deriveTemplate(base, scale, options, templatePath)
+                deriveTemplate(base, scale, options)
             }
         }
         val template = lease.mats.firstOrNull()
@@ -348,6 +365,9 @@ internal class ImageMatchOps(
             if (template.cols() > region.width() || template.rows() > region.height()) {
                 logBus.debug("找图 ${File(templatePath).name} → 跳过：模板大于查找区域 ✗")
                 return Outcome.failed(MatchBatchPlan.REASON_TEMPLATE_LARGER_THAN_REGION)
+            }
+            if (isConstant(lease, template, templatePath, options)) {
+                return Outcome.failed(MatchBatchPlan.REASON_TEMPLATE_CONSTANT)
             }
             val useCoarse = options.coarse &&
                 limit <= 1 &&
@@ -557,13 +577,16 @@ internal class ImageMatchOps(
             "$variant|coarse=$coarseScale",
             logBus,
             "找图",
-        ) { base -> deriveTemplate(base, scale * coarseScale, options, templatePath) }
+        ) { base -> deriveTemplate(base, scale * coarseScale, options) }
         val coarseTemplate = coarseLease.mats.firstOrNull()
         var result: Mat? = null
         var window: Mat? = null
         var windowPrepared: Mat? = null
         try {
-            if (coarseTemplate == null) {
+            // 粗搜模板缩小后可能退化成纯色（细线条被平均掉），此时粗搜结果全是 1.0 / NaN，改走全尺寸匹配。
+            if (coarseTemplate == null ||
+                isConstant(coarseLease, coarseTemplate, templatePath, options, coarse = true)
+            ) {
                 return preparedMatch(frame.prepared(region, options), template, region, threshold, 1)
             }
             val smallPrepared = frame.coarsePrepared(region, options, coarseScale)
@@ -606,22 +629,48 @@ internal class ImageMatchOps(
     }
 
     /** 由缓存中的 RGBA 原模板生成「缩放 + 预处理」后的新 Mat（不会返回 [base] 本身）。 */
-    private fun deriveTemplate(base: Mat, scale: Double, options: TemplateMatchOptions, path: String): Mat {
+    private fun deriveTemplate(base: Mat, scale: Double, options: TemplateMatchOptions): Mat {
         val resized = resizeMat(base, scale)
         val prepared = preprocessMat(resized, options)
         if (resized !== base && prepared !== resized) resized.release()
-        if (options.preprocess == TemplatePreprocess.COLOR) {
-            // 掩码全 0 / 全 255 时 TM_CCOEFF_NORMED 分母为 0，分数为 0 或 NaN，这张模板永远不会命中。
-            // 只在生成变体时检查一次（随后进缓存），不会每次找图都刷日志。
-            val range = Core.minMaxLoc(prepared)
-            if (range.minVal == range.maxVal) {
-                logBus.debug(
-                    "找图 ${File(path).name}：颜色过滤后模板为纯色（${if (range.maxVal > 0) "全 255" else "全 0"}），" +
-                        "将始终未命中；请检查 color / colorTolerance",
-                )
-            }
-        }
         return if (prepared === base) base.clone() else prepared
+    }
+
+    /**
+     * 模板是否为纯色（所有通道零方差）。结果记在缓存条目上，每张模板 / 变体只算一次、只警告一次。
+     * 适用于所有预处理：二值化同样可能得到全黑 / 全白模板，RAW 纯色模板也一样会在 TM_CCOEFF_NORMED 下处处「命中」。
+     */
+    private fun isConstant(
+        lease: TemplateImageCache.Lease,
+        template: Mat,
+        templatePath: String,
+        options: TemplateMatchOptions,
+        coarse: Boolean = false,
+    ): Boolean {
+        val entry = lease.entries.firstOrNull()
+        entry?.constant?.let { return it }
+        val mean = MatOfDouble()
+        val stdDev = MatOfDouble()
+        val constant = try {
+            Core.meanStdDev(template, mean, stdDev)
+            TemplateMatchPlan.isConstantTemplate(stdDev.toArray())
+        } finally {
+            mean.release()
+            stdDev.release()
+        }
+        entry?.constant = constant
+        if (constant && !coarse) {
+            val hint = when (options.preprocess) {
+                TemplatePreprocess.COLOR -> "请检查 color / colorTolerance"
+                TemplatePreprocess.BINARY -> "请检查 binaryThreshold"
+                else -> "纯色模板无法用相关系数匹配，可改用 images.findColor"
+            }
+            logBus.warn(
+                "找图 ${File(templatePath).name}：${options.preprocess.key} 预处理后模板为纯色，已拒绝匹配" +
+                    "（否则任意位置都会命中）；$hint",
+            )
+        }
+        return constant
     }
 
     /** 一次匹配的结果：[matches] 为达到阈值的命中，[best] 为全局最佳位置（可能低于阈值）。 */
@@ -646,10 +695,12 @@ internal class ImageMatchOps(
     internal class MatchFrame private constructor(
         val width: Int,
         val height: Int,
+        budgetBytes: Long,
         private val convert: () -> Mat,
     ) : Closeable {
         private var screen: Mat? = null
         private val cache = LinkedHashMap<String, Mat>()
+        private val budget = FrameCacheBudget(budgetBytes)
 
         val mat: Mat
             get() = screen ?: convert().also { screen = it }
@@ -680,8 +731,24 @@ internal class ImageMatchOps(
                 prepared
             }
 
-        private fun cached(key: String, create: () -> Mat): Mat =
-            cache[key] ?: create().also { cache[key] = it }
+        private fun cached(key: String, create: () -> Mat): Mat {
+            val mat = cache[key] ?: create().also { cache[key] = it }
+            // ROI 与整图共享数据，不占额外内存；派生 Mat（预处理 / 缩小图）按实际字节记账。
+            budget.touch(key, if (mat.isSubmatrix) 0L else mat.total() * mat.elemSize())
+            return mat
+        }
+
+        /**
+         * 把派生 Mat 的总字节数压回预算以内（最久未用的先释放）。只能在两次匹配之间调用：
+         * 调用方此前拿到的区域 Mat 之后都不应再使用。被淘汰的条目下次需要时重新生成，结果不变。
+         */
+        fun trimToBudget() {
+            for (key in budget.evictOverBudget()) {
+                val mat = cache.remove(key) ?: continue
+                if (mat === screen || cache.values.any { it === mat }) continue
+                runCatching { mat.release() }
+            }
+        }
 
         private fun window(rect: Rect) = MatchWindow(rect.left, rect.top, rect.width(), rect.height())
 
@@ -695,15 +762,17 @@ internal class ImageMatchOps(
                 if (released.add(value)) runCatching { value.release() }
             }
             cache.clear()
+            budget.clear()
             screen?.let { runCatching { it.release() } }
             screen = null
         }
 
         companion object {
             /** [bitmap] 必须在 [close] 之前保持有效（延迟转换时才读取像素）。 */
-            fun of(bitmap: Bitmap): MatchFrame = MatchFrame(bitmap.width, bitmap.height) {
-                Mat().also { Utils.bitmapToMat(bitmap, it) }
-            }
+            fun of(bitmap: Bitmap, budgetBytes: Long = Long.MAX_VALUE): MatchFrame =
+                MatchFrame(bitmap.width, bitmap.height, budgetBytes) {
+                    Mat().also { Utils.bitmapToMat(bitmap, it) }
+                }
         }
     }
 }

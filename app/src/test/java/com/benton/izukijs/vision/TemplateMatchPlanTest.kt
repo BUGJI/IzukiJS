@@ -132,4 +132,16 @@ class TemplateMatchPlanTest {
             TemplateMatchPlan.variantKey(1.0, gray.copy(color = 0x123456, colorTolerance = 3)),
         )
     }
+
+    @Test
+    fun constantTemplateDetection() {
+        assertTrue(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(0.0)))
+        // RGBA 纯色模板：四个通道都为 0。
+        assertTrue(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(0.0, 0.0, 0.0, 0.0)))
+        assertTrue(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(Double.NaN)))
+        // alpha 恒定但颜色有变化：不是纯色。
+        assertFalse(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(12.0, 3.0, 0.0, 0.0)))
+        assertFalse(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(0.5)))
+        assertFalse(TemplateMatchPlan.isConstantTemplate(doubleArrayOf()))
+    }
 }

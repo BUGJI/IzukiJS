@@ -12,7 +12,9 @@
 - 找图扩展选项新增 `preprocess: "color"`：按目标色 `color` ± `colorTolerance`（默认 40，或用 `colorSim` 换算）
   把模板与屏幕区域转成 0 / 255 掩码后再匹配（同 A01 序点 inRange）；模板变体缓存键包含目标色与容差。
 - 脚本新增 `images.matchBatch(items, options?)`：一次截图上匹配最多 64 张模板，返回 `seq`、每项 `matches`
-  与低于阈值也给出的 `best`；同区域同预处理只预处理一次，单项失败不影响其它项。可用 `options.path` 在图片文件上匹配。
+  与低于阈值也给出的 `best`；同区域同预处理只预处理一次（帧内缓存 64 MiB 预算），单项失败不影响其它项，
+  脚本停止时在项与项之间提前结束（`STOPPED`）；一批模板多于模板缓存容量时临时抬高容量，避免每轮重新读盘。
+  可用 `options.path` 在图片文件上匹配。
 - 脚本新增 `device.fontScale()` 与 `device.densityDpi()`，便于脚本在启动时校验字体缩放和屏幕密度。
 - 脚本新增 `performance.now()`：基于 `SystemClock.elapsedRealtimeNanos` 的单调毫秒时钟，以脚本启动为 0，不受改系统时间或网络校时影响。
 - 新增 [docs/REMOTE_API.md](docs/REMOTE_API.md)：设备主动外连的远程控制协议契约，
@@ -81,6 +83,9 @@
 
 ### 修复
 
+- 找图拒绝预处理后为纯色（零方差）的模板：此前 `TM_CCOEFF_NORMED` 会让这类模板在任意位置得 1.0 而误命中；
+  现在 `findImage` 返回 `null` / `findAllImages` 返回 `[]` 并警告一次，`matchBatch` 该项返回 `TEMPLATE_CONSTANT`。
+- Auto.js 6 兼容模式下 `images.findImage(path, threshold, region, options)` 不再丢弃第 4 个参数 `options`。
 - 远程连接在旧 socket 的 `onClosed` / `onFailure` 回调中增加 generation 校验，避免被
   服务器以 `4404` 取代的旧连接把已经建立的新连接置为 `desired=false` 并取消新投屏流。
 - ADB 配对页与远程连接页的端口 / 配对码 / enroll 令牌改用可保存状态，旋转或分屏重建后

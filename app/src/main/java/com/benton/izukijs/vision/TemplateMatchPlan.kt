@@ -129,6 +129,17 @@ object TemplateMatchPlan {
     fun defaultVerifyMargin(coarseScale: Double): Int =
         if (coarseScale <= 0.0) 4 else max(4, ceil(1.0 / coarseScale).toInt() + 2)
 
+    /** 标准差低于该值视为该通道无变化。 */
+    private const val CONSTANT_STDDEV_EPSILON = 1e-6
+
+    /**
+     * 模板是否为纯色（每个通道标准差都约为 0）。TM_CCOEFF_NORMED 对零方差模板会把整张结果矩阵
+     * 填成 1.0（或 NaN），任意位置都「命中」，所以这类模板必须在匹配前拒绝。
+     * 反过来，纯色屏幕区域 + 非纯色模板得到的是 0 / NaN，不会误命中，无需特殊处理。
+     */
+    fun isConstantTemplate(channelStdDevs: DoubleArray): Boolean =
+        channelStdDevs.isNotEmpty() && channelStdDevs.all { !it.isFinite() || it < CONSTANT_STDDEV_EPSILON }
+
     /** 派生模板（缩放 + 预处理）的缓存变体键；不含路径，路径与文件 mtime 由缓存负责。 */
     fun variantKey(scale: Double, options: TemplateMatchOptions): String =
         "s=${String.format(Locale.US, "%.4f", scale)}|p=${preprocessKey(options)}"

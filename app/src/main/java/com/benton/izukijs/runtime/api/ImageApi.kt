@@ -38,11 +38,13 @@ class ImageApi(
     ocrProcessor: OcrProcessor? = null,
     /** 持续录屏零拷贝读帧 / 帧序号；缺省（或非持续录屏来源）时回退到 [screenshotProvider]。 */
     private val screenFrames: ScreenFrames = ScreenFrames.NONE,
+    /** 脚本停止请求；`images.matchBatch` 在项与项之间检查。 */
+    private val isExitRequested: () -> Boolean = { false },
 ) : Closeable {
 
     private val visionEngineDelegate = lazy { VisionEngine(logBus, ocrProcessor) }
     private val visionEngine by visionEngineDelegate
-    private val matchOps by lazy { ImageMatchOps(screenshotProvider, logBus) }
+    private val matchOps by lazy { ImageMatchOps(screenshotProvider, logBus, isExitRequested) }
     private val colorOps by lazy { ImageColorOps(screenshotProvider, logBus) }
 
     /** 像素读取的最近一张图缓存；按路径与 mtime 校验，避免循环取点反复解码。 */

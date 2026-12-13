@@ -1011,10 +1011,14 @@
       return path ? imageObject(path) : null;
     };
 
-    nativeImages.findImage = function (first, second, third) {
-      // 目标平台原生写法：findImage(templatePath, threshold, region)
+    nativeImages.findImage = function (first, second, third, fourth) {
+      // 目标平台原生写法：findImage(templatePath, threshold, region, options)；
+      // options（preprocess / color / baseWidth / coarse 等）必须原样透传，否则兼容模式下会被静默忽略。
+      // findAllImages / matchBatch 未被本层包装，直接走原生门面。
       if (typeof first === 'string' && (second == null || typeof second === 'number')) {
-        return nativeFindImage(first, second, third);
+        return fourth === undefined
+          ? nativeFindImage(first, second, third)
+          : nativeFindImage(first, second, third, fourth);
       }
       var screen = imagePath(first);
       var template = imagePath(second);
