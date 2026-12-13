@@ -597,8 +597,8 @@ var code = selector.codegen("text=登录");
 |---|---|
 | `images.findImage(template, threshold=0.8, region?, options?)` | 找图，返回 `{x, y, confidence}` 或 `null`（坐标为模板中心）；`options` 见下文「找图扩展选项」 |
 | `images.findAllImages(template, threshold=0.8, region?, limit=20, options?)` | 找全部匹配，返回数组；`options` 同上（`coarse` 仅对单结果生效，这里忽略） |
-| `images.matchBatch(items, options?)` | 只截一次图匹配多张模板（最多 64 项），返回 `{ok, seq, elapsedMs, width, height, results}`；见下文「批量找图」 |
-| `images.fingerprint(regions)` | 截一张图，为每个区域计算 64 位指纹，返回 `{time, width, height, seq, regions:[{x,y,width,height,hash,mean}]}` 或 `null`；`seq` 见「帧序号」 |
+| `images.matchBatch(items, options?)` | 只截一次图匹配多张模板（最多 64 项），返回 `{ok, seq, elapsedMs, width, height, results}`，持续录屏来源另有帧时间字段；见下文「批量找图」「帧时间」 |
+| `images.fingerprint(regions)` | 截一张图，为每个区域计算 64 位指纹，返回 `{time, width, height, seq, regions:[{x,y,width,height,hash,mean}]}` 或 `null`，持续录屏来源另有帧时间字段；`seq` 见「帧序号」 |
 | `images.frameSeq()` | 持续录屏帧序号（不截图、不转换）；截图来源不是持续录屏时返回 `-1`，见「帧序号」 |
 | `images.hammingDistance(a, b)` | 两个指纹（16 位十六进制字符串或带 `hash` 的对象）的不同位数 0..64；格式无效返回 `null` |
 | `images.findColor(color, threshold=4, region?)` | 找色，返回 `{x, y}` 或 `null`，`color` 形如 `"#RRGGBB"` |
@@ -803,6 +803,23 @@ while (true) {
 - 可用回调在主线程派发，主线程繁忙时可能延后一两帧才反映到序号上。
 - 任何画面变化都会推进序号：状态栏时钟、光标闪烁、动画，以及截图时为避开悬浮窗而隐藏 /
   恢复脚本悬浮层本身。序号相等可以放心跳过；序号变化后仍建议用指纹 + `hammingDistance` 判断关注区域。
+
+### 帧时间
+
+截图来源是持续录屏时，`images.matchBatch`、`images.fingerprint`、OCR 结构化结果（`ocr.recognizeBlocksJson*` /
+`recognizeLinesJson*`，即带 `frameSeq` 的那些）额外带上**这一帧画面的截屏时间**：
+
+| 字段 | 含义 |
+|---|---|
+| `frameWallMs` | 这一帧对应的墙上时间（毫秒，与 `Date.now()` 同基准）。用它而不是「调用开始时刻」计算画面上看到的事情发生在什么时候 |
+| `frameAgeMs` | 结果返回时这一帧已经过去多少毫秒（1 位小数）。画面静止时复用缓存帧，这个值会变大，属正常 |
+| `frameMonoNs` | 原始帧时间戳（纳秒，单调时钟），排查用 |
+| `frameClock` | 换算所用的时钟基准：`monotonic`（`System.nanoTime`）或 `elapsed`（`elapsedRealtime`） |
+
+- 来自 `Image.getTimestamp()`：帧被录屏缓冲区接收的时刻，不等于屏幕实际发光的时刻（可能差几毫秒）。
+- 复用缓存帧时给的是那一帧的时间，不是本次调用的时间。
+- 时间戳无效（为 0、晚于当前时刻、或比当前早 5 秒以上）以及截图来源不是持续录屏（虚拟屏、无障碍 / Shizuku / Root 截图、
+  `options.path` 图片）时，不带这些字段；脚本应按「没有帧时间」处理。
 
 ```js
 var lastSeq = -1, lastHash = null;

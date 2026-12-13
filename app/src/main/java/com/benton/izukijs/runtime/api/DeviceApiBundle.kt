@@ -14,6 +14,7 @@ import com.benton.izukijs.ocr.OcrProcessor
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
 import com.benton.izukijs.core.overlay.OverlayCoordinator
+import com.benton.izukijs.service.FrameTime
 import com.benton.izukijs.service.CapturedFrame
 import com.benton.izukijs.service.FrameRead
 import com.benton.izukijs.service.FrameSeqTracker
@@ -131,15 +132,17 @@ class DeviceApiBundle(
                 return shot?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
             }
             val mainScreenshotProvider: (fresh: Boolean) -> CapturedFrame? = { fresh ->
-                // 保留悬浮窗模式下可能退回隐藏重截，帧序号取最后一次实际捕获的那一帧。
+                // 保留悬浮窗模式下可能退回隐藏重截，帧序号与帧时间取最后一次实际捕获的那一帧。
                 var seq = FrameSeqTracker.UNAVAILABLE
+                var ts = FrameTime.UNAVAILABLE
                 OverlayCoordinator.captureAvoidingOverlay(
                     screenSize = { mainDisplaySize(context) },
                 ) { forceFresh ->
                     val frame = captureMainFrame(fresh || forceFresh)
                     seq = frame?.seq ?: FrameSeqTracker.UNAVAILABLE
+                    ts = frame?.timestampNs ?: FrameTime.UNAVAILABLE
                     frame?.bitmap
-                }?.let { CapturedFrame(it, seq) }
+                }?.let { CapturedFrame(it, seq, ts) }
             }
             val rawCaptureProvider: (ScreenTarget, Long, Boolean) -> CapturedFrame? = { source, waitMs, fresh ->
                 val resolved = when (source) {

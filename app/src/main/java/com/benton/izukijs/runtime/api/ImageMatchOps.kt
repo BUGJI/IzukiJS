@@ -6,6 +6,7 @@ import android.graphics.Rect
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
 import com.benton.izukijs.developer.DeveloperTuning
+import com.benton.izukijs.service.FrameTime
 import com.benton.izukijs.service.CapturedFrame
 import com.benton.izukijs.service.FrameSeqTracker
 import com.benton.izukijs.vision.BatchItem
@@ -266,6 +267,7 @@ internal class ImageMatchOps(
             JSONObject().apply {
                 put("ok", true)
                 put("seq", frame.seq)
+                FrameTime.put(this, frame.timestampNs)
                 put("elapsedMs", elapsedMs)
                 put("width", screen.width)
                 put("height", screen.height)

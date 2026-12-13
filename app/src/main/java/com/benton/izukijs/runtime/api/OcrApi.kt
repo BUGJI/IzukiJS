@@ -6,6 +6,7 @@ import com.benton.izukijs.ocr.OcrLineSynthesis
 import com.benton.izukijs.ocr.OcrMatcher
 import com.benton.izukijs.ocr.OcrProcessor
 import com.benton.izukijs.core.log.LogBus
+import com.benton.izukijs.service.FrameTime
 import com.benton.izukijs.service.CapturedFrame
 import com.benton.izukijs.service.FrameSeqTracker
 import com.benton.izukijs.vision.Box
@@ -62,7 +63,7 @@ class OcrApi(
             logBus.warn("OCR 识别失败：无法获取屏幕截图")
             return null
         }
-        return recognizeBlocksJson(frame.bitmap, JSONObject(), frame.seq)
+        return recognizeBlocksJson(frame.bitmap, JSONObject(), frame.seq, frame.timestampNs)
     }
 
     /** 识别指定图像（调用方转移所有权，本方法负责 recycle）。供 MCP 按 target 识别虚拟屏。 */
@@ -70,12 +71,13 @@ class OcrApi(
 
     /**
      * 带 ROI 的结构化识别；[source] 由本方法负责 recycle。
-     * [frameSeq] >= 0 时（位图来自持续录屏）在结果里写入 `frameSeq`。
+     * [frameSeq] >= 0 时（位图来自持续录屏）在结果里写入 `frameSeq`；[frameTimestampNs] 有效时写入帧时间字段。
      */
     fun recognizeBlocksJson(
         source: Bitmap,
         options: JSONObject,
         frameSeq: Long = FrameSeqTracker.UNAVAILABLE,
+        frameTimestampNs: Long = FrameTime.UNAVAILABLE,
     ): String? {
         val bitmap = source
         return try {
@@ -111,6 +113,7 @@ class OcrApi(
                     if (!isFull(roi, bitmap)) put("region", roi.toJson())
                     put("blocks", blocks)
                     if (frameSeq >= 0L) put("frameSeq", frameSeq)
+                    FrameTime.put(this, frameTimestampNs)
                     if (blocks.length() == 0) {
                         put("empty", true)
                         put("reason", EMPTY_REASON)
@@ -184,7 +187,7 @@ class OcrApi(
         val options = runCatching {
             if (optionsJson.isBlank()) JSONObject() else JSONObject(optionsJson)
         }.getOrDefault(JSONObject())
-        return recognizeBlocksJson(frame.bitmap, options, frame.seq)
+        return recognizeBlocksJson(frame.bitmap, options, frame.seq, frame.timestampNs)
     }
 
     /**
@@ -202,7 +205,7 @@ class OcrApi(
         val options = runCatching {
             if (optionsJson.isBlank()) JSONObject() else JSONObject(optionsJson)
         }.getOrDefault(JSONObject())
-        return recognizeLinesJson(frame.bitmap, options, frame.seq)
+        return recognizeLinesJson(frame.bitmap, options, frame.seq, frame.timestampNs)
     }
 
     /** 识别指定图像（调用方转移所有权，本方法负责 recycle）。供 MCP 按 target 识别虚拟屏。 */
@@ -210,6 +213,7 @@ class OcrApi(
         source: Bitmap,
         options: JSONObject,
         frameSeq: Long = FrameSeqTracker.UNAVAILABLE,
+        frameTimestampNs: Long = FrameTime.UNAVAILABLE,
     ): String? {
         val bitmap = source
         return try {
@@ -250,6 +254,7 @@ class OcrApi(
                     if (!isFull(roi, bitmap)) put("region", roi.toJson())
                     put("lines", array)
                     if (frameSeq >= 0L) put("frameSeq", frameSeq)
+                    FrameTime.put(this, frameTimestampNs)
                     if (array.length() == 0) {
                         put("empty", true)
                         put("reason", EMPTY_REASON)
