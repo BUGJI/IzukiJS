@@ -179,4 +179,21 @@ class HidProtocolTest {
         assertEquals(0x87, HidProtocol.kind(byteArrayOf(0x87.toByte())))
         assertEquals(-1, HidProtocol.kind(ByteArray(0)))
     }
+
+    @Test
+    fun parsesFirmwareRevision() {
+        // 与 firmware/IzukiJS_HID 的 IZUKI_FW_VERSION 一致；NimBLE 不带 NUL，部分栈会补 NUL / 空格。
+        assertEquals("1.0.0", HidProtocol.parseFirmwareRevision("1.0.0".toByteArray()))
+        assertEquals("1.0.0", HidProtocol.parseFirmwareRevision("1.0.0\u0000".toByteArray()))
+        assertEquals("1.2.3-rc1", HidProtocol.parseFirmwareRevision(" 1.2.3-rc1 ".toByteArray()))
+        assertNull(HidProtocol.parseFirmwareRevision(ByteArray(0)))
+        assertNull(HidProtocol.parseFirmwareRevision("1.0 beta".toByteArray()))
+    }
+
+    @Test
+    fun handshakeSummaryNamesVersionProtocolAndResolution() {
+        val ack = HidProtocol.HandshakeAck(version = 3, width = 1080, height = 2340)
+        assertEquals("HID 狗 v1.0.0，协议 v3，数位板 1080x2340", HidProtocol.handshakeSummary("1.0.0", ack))
+        assertEquals("HID 狗（版本未知），协议 v3，数位板 1080x2340", HidProtocol.handshakeSummary(null, ack))
+    }
 }

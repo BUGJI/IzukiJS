@@ -154,6 +154,22 @@ object HidProtocol {
         return HandshakeAck(version, width, height)
     }
 
+    /**
+     * 设备信息服务 Firmware Revision 的值（UTF-8，如 `1.0.0`）。去掉首尾空白和 NUL，
+     * 只接受短的数字 / 字母 / 点号版本串，其他返回 null。
+     */
+    fun parseFirmwareRevision(value: ByteArray): String? {
+        val text = runCatching { value.toString(Charsets.UTF_8) }.getOrNull()
+            ?.trim { it <= ' ' } ?: return null
+        return text.takeIf { it.length in 1..20 && it.all { c -> c.isLetterOrDigit() || c in ".-+" } }
+    }
+
+    /** 握手成功日志，例如 `HID 狗 v1.0.0，协议 v3，数位板 1080x2340`。 */
+    fun handshakeSummary(firmwareVersion: String?, ack: HandshakeAck): String {
+        val board = if (firmwareVersion != null) "HID 狗 v$firmwareVersion" else "HID 狗（版本未知）"
+        return "$board，协议 v${ack.version}，数位板 ${ack.width}x${ack.height}"
+    }
+
     fun parseStatus(data: ByteArray): Status? {
         if (data.size < 2 || (data[0].toInt() and 0xFF) != EVT_STATUS) return null
         return Status(flags = data[1].toInt() and 0xFF)
