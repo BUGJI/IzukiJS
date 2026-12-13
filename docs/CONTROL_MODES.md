@@ -5,7 +5,7 @@ README、脚本 API 与工具说明在涉及这些内容时链接到本文。
 
 ## 能力矩阵
 
-| 能力 | 无障碍 | Shizuku | 无线调试 | Root | 蓝牙 HID |
+| 能力 | 无障碍 | Shizuku | 无线调试 | Root | HID（蓝牙 / USB 板） |
 |---|---|---|---|---|---|
 | 手势 / 绝对坐标 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 复杂轨迹（曲线 / 多指 / 停顿） | ✅ | 降级 | 降级 | 降级 | v2+ 固件 ✅ |
@@ -29,6 +29,7 @@ README、脚本 API 与工具说明在涉及这些内容时链接到本文。
 | 模式 | 开启方式 | 「撤销权限」行为 | 风控风险 |
 |---|---|---|---|
 | 蓝牙 HID | 「去连接」→ 扫描并连接数位板狗（[固件仓库](https://github.com/BUGJI/IzukiJS_HID)） | 断开并清除记忆设备 | 极低 |
+| USB HID 板 | 数据线插上 USB 板（IzukiJS_USB 固件，`303a:4004`）→ HID 页「连接 USB 板」→ 允许 USB 访问 | 断开（放下 DTR，板子抬起触点） | 极低 |
 | 无障碍 | 跳转系统无障碍设置开启 | 程序化 `disableSelf()` 关闭 | 高 |
 | Shizuku | 「去授权」→ Shizuku 弹窗授权 | 断开后端并跳转 Shizuku 应用 | 中 |
 | 无线调试 | 「去连接」→「开始配对（通知输入）」→ 在通知栏输入配对码 | 断开后端或在设置页「忘记配对」删除本地身份 | 中 |
@@ -117,3 +118,7 @@ Shizuku 以 Root 运行时，虚拟屏特权服务会在建屏前把调用身份
 - 脚本接口与 `permissions.*`：[SCRIPT_API.md](SCRIPT_API.md)
 - 架构与能力协商实现：[ARCHITECTURE.md](ARCHITECTURE.md#控制抽象与能力协商)
 - 蓝牙 HID 协议：[BLE_HID_PROTOCOL.md](BLE_HID_PROTOCOL.md)
+- USB HID 板：命令与事件和蓝牙协议 v3 完全相同，经 CDC 串口传输，每帧外加
+  `0xA5 | 长度 u16 小端 | 负载 | CRC-8/SMBUS`（见 `UsbHidFraming.kt`）。USB 板插着且就绪
+  （板子报告 HID 就绪、手机已出现它的触摸设备）时，HID 后端优先走 USB，否则走蓝牙；
+  一次多帧动作（手势、按键按下/抬起、分段文字）只用同一条链路。
