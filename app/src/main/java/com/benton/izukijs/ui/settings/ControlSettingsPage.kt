@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.benton.izukijs.R
 import com.benton.izukijs.controller.ControllerSettings
+import com.benton.izukijs.controller.hid.UsbHidLink
 import com.benton.izukijs.controller.usb.UsbOtgManager.Companion.USB_OTG_PID
 import com.benton.izukijs.controller.usb.UsbOtgManager.Companion.USB_OTG_VID
 import com.benton.izukijs.controller.usb.UsbOtgStatus
@@ -95,8 +96,6 @@ internal fun ControlSettings(onOpenSetup: () -> Unit = {}) {
     Spacer(Modifier.height(SectionGap))
     ClickRoutingCard(
         status = ui.usbOtgStatus,
-        clickEnabled = controllerSettings.usbOtgClick,
-        onClickEnabledChange = viewModel::setUsbOtgClick,
         onOpenSetup = onOpenSetup,
     )
 
@@ -202,25 +201,11 @@ internal fun ControlSettings(onOpenSetup: () -> Unit = {}) {
 @Composable
 private fun ClickRoutingCard(
     status: UsbOtgStatus,
-    clickEnabled: Boolean,
-    onClickEnabledChange: (Boolean) -> Unit,
     onOpenSetup: () -> Unit,
 ) {
     SectionCard(stringResource(R.string.ctrl_click_routing_title)) {
-        ChipFlow {
-            FilterChip(
-                selected = !clickEnabled,
-                onClick = { onClickEnabledChange(false) },
-                label = { Text(stringResource(R.string.ctrl_click_routing_follow)) },
-            )
-            FilterChip(
-                selected = clickEnabled,
-                onClick = { onClickEnabledChange(true) },
-                label = { Text(stringResource(R.string.ctrl_click_routing_usb_only)) },
-            )
-        }
         UsbOtgConnectionStatus(status)
-        if (clickEnabled && status == UsbOtgStatus.READY) {
+        if (status == UsbOtgStatus.READY) {
             Spacer(Modifier.height(8.dp))
             UsbOtgTouchTarget()
         }
@@ -253,7 +238,8 @@ private fun UsbOtgTouchTarget() {
                 val canceled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     (event.flags and MotionEvent.FLAG_CANCELED) != 0
                 val validTouch = !canceled && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN) &&
-                    device?.vendorId == USB_OTG_VID && device.productId == USB_OTG_PID &&
+                    device?.vendorId == USB_OTG_VID &&
+                    (device.productId == USB_OTG_PID || device.productId == UsbHidLink.PID) &&
                     event.pointerCount == 1 && event.x >= 0f && event.x < targetSize.width &&
                     event.y >= 0f && event.y < targetSize.height
                 when (event.actionMasked) {

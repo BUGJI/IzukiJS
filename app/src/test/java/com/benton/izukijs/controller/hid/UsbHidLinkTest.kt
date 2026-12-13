@@ -3,17 +3,11 @@ package com.benton.izukijs.controller.hid
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UsbHidLinkTest {
 
-    private class FakeLink(override val isReady: Boolean) : HidLink {
-        val sent = mutableListOf<ByteArray>()
-        override fun send(payload: ByteArray): Boolean = isReady.also { if (it) sent.add(payload) }
-        override fun supportsGesture(): Boolean = true
-    }
 
     @Test
     fun readsFirmwareVersionFromInterfaceName() {
@@ -42,18 +36,6 @@ class UsbHidLinkTest {
         assertEquals("USB HID 板（版本未知），协议 v3，数位板 32767x32767", UsbHidLink.boardSummary(null, ack))
     }
 
-    @Test
-    fun usbWinsOnlyWhenReady() {
-        val bluetooth = FakeLink(isReady = true)
-        val usbReady = FakeLink(isReady = true)
-        val usbIdle = FakeLink(isReady = false)
-        assertSame(usbReady, HidController.selectLink(bluetooth, usbReady))
-        assertSame(bluetooth, HidController.selectLink(bluetooth, usbIdle))
-        assertSame(bluetooth, HidController.selectLink(bluetooth, null))
-        // 两条都不就绪：落到蓝牙，发送失败，不会误走 USB。
-        val bluetoothIdle = FakeLink(isReady = false)
-        assertSame(bluetoothIdle, HidController.selectLink(bluetoothIdle, usbIdle))
-    }
 
     @Test
     fun textChunksFitOneFirmwareFrame() {

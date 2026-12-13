@@ -12,20 +12,15 @@ import kotlin.math.roundToInt
 /**
  * HID 控制后端。手机作 HID 主机，通过外部数位板狗以绝对坐标注入输入。
  *
- * 板子有两种：蓝牙板和 USB 板（固件输入层同源，协议 v3 相同）。USB 板插着且就绪时走 USB，
- * 否则走蓝牙；两条链路都不就绪时本后端不就绪。
+ * 链路可以是蓝牙板（[HidGattClient]，注册为「蓝牙 HID」控制模式），也可以是
+ * USB 板（[UsbHidLink]，由 USB 入口直接使用，不注册控制模式）；两种板子固件输入层同源、协议 v3 相同。
  *
  * 能力：绝对坐标指针、单指手势、键盘、文本。无控件树/截图/Shell。
  */
 class HidController(
-    private val bluetooth: HidLink,
+    private val client: HidLink,
     private val logBus: LogBus,
-    private val usb: HidLink? = null,
 ) : DeviceController {
-
-    /** 当前使用的链路：USB 就绪优先，其次蓝牙（不就绪时 send 会返回 false）。 */
-    private val client: HidLink
-        get() = selectLink(bluetooth, usb)
 
     override val mode: ControlMode = ControlMode.HID
 
@@ -177,10 +172,6 @@ class HidController(
     }
 
     internal companion object {
-        /** USB 就绪优先，其次蓝牙；都不就绪时返回蓝牙（发送会失败、不会误走 USB）。 */
-        internal fun selectLink(bluetooth: HidLink, usb: HidLink?): HidLink =
-            if (usb != null && usb.isReady) usb else bluetooth
-
         /**
          * 单帧文本上限（字节）：两种固件都只收不超过 [HidProtocol.MAX_FRAME_BYTES] 的帧，
          * CMD_TEXT 帧头占 3 字节。超过的帧会被板子整帧丢弃。

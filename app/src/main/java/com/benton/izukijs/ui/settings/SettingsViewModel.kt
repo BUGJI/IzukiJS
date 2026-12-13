@@ -100,7 +100,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         container.controllerManager.effectiveReadyModes.collectInto { state, value ->
             state.copy(readyModes = value)
         }
-        container.control.usbOtg.status.collectInto { state, value ->
+        container.control.usbBoards.status.collectInto { state, value ->
             state.copy(usbOtgStatus = value)
         }
         container.ocrConfigRepository.config.collectInto { state, value ->
@@ -189,11 +189,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun saveAppearance(value: AppearanceSettings) = container.appearanceRepository.save(value)
 
     fun saveController(value: ControllerSettings) = container.controllerSettingsRepository.save(value)
-
-    fun setUsbOtgClick(enabled: Boolean) {
-        val repository = container.controllerSettingsRepository
-        saveController(repository.current().copy(usbOtgClick = enabled))
-    }
 
     fun saveOcr(value: OcrConfig) = container.ocrConfigRepository.save(value)
 

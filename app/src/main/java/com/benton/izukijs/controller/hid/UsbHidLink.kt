@@ -2,9 +2,12 @@ package com.benton.izukijs.controller.hid
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.hardware.input.InputManager
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
@@ -16,7 +19,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Display
 import android.view.InputDevice
 import androidx.core.content.ContextCompat
 import com.benton.izukijs.core.log.LogBus
@@ -72,10 +77,7 @@ class UsbHidLink(
     private var permission: PendingIntent? = null
     private val permissionAction = "${context.packageName}.USB_HID_PERMISSION"
 
-    /** 每次握手成功后调用（在 IO 线程），由 [HidManager] 下发分辨率。 */
-    @Volatile var onHandshake: (() -> Unit)? = null
-
-    /** 触摸设备出现 / 消失时回调（主线程），供 [HidManager] 刷新控制器就绪状态。 */
+    /** 触摸设备出现 / 消失时回调（主线程），供 USB 入口刷新状态。 */
     @Volatile var onTouchChanged: (() -> Unit)? = null
 
     override val isReady: Boolean
@@ -148,6 +150,15 @@ class UsbHidLink(
             override fun onInputDeviceChanged(deviceId: Int) = refreshTouch()
             override fun onInputDeviceRemoved(deviceId: Int) = refreshTouch()
         }, main)
+        // 横竖屏切换后坐标系变化，把新分辨率下发给板子，否则绝对坐标整体偏移。
+        context.registerComponentCallbacks(object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                if (session != null) syncResolution()
+            }
+
+            @Suppress("OVERRIDE_DEPRECATION")
+            override fun onLowMemory() = Unit
+        })
         main.post {
             refreshTouch()
             val board = boards().singleOrNull()
@@ -249,9 +260,9 @@ class UsbHidLink(
                 val ack = opening.handshake()
                 if (ack != null && generation == attempt) {
                     logBus.info(boardSummary(opening.firmwareVersion, ack))
-                    // 先挂上会话再回调：onHandshake 里下发分辨率要走 send()。
+                    // 先挂上会话再下发分辨率：send() 只认当前会话。固件每次握手都当新会话，分辨率要重发。
                     session = opening
-                    onHandshake?.invoke()
+                    syncResolution()
                     success = true
                     return opening
                 }
@@ -266,6 +277,24 @@ class UsbHidLink(
             }
         }
     }
+
+    /** 把当前屏幕像素尺寸下发给板子（CMD_SET_RESOLUTION），板子按它把坐标映射到数位板范围。 */
+    private fun syncResolution() {
+        val metrics = DisplayMetrics()
+        val display = runCatching {
+            context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+        }.getOrNull()
+        if (display != null) {
+            @Suppress("DEPRECATION")
+            display.getRealMetrics(metrics)
+        } else {
+            metrics.setTo(context.resources.displayMetrics)
+        }
+        send(HidProtocol.setResolution(metrics.widthPixels.coerceAtLeast(1), metrics.heightPixels.coerceAtLeast(1)))
+    }
+
+    /** 插着的 USB HID 板（新通用固件）数量，供 USB 入口决定连哪种板子。 */
+    fun boardCount(): Int = boards().size
 
     private fun close(outcome: UsbHidStatus?) {
         generation++

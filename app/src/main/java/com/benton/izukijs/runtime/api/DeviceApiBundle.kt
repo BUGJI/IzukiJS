@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.accessibility.AccessibilityController
 import com.benton.izukijs.controller.record.RecordingHooks
-import com.benton.izukijs.controller.usb.UsbOtgManager
+import com.benton.izukijs.controller.usb.UsbBoards
 import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.model.Capability
 import com.benton.izukijs.ocr.OcrProcessor
@@ -81,8 +81,7 @@ class DeviceApiBundle(
             virtualScreen: VirtualScreenManager? = null,
             isExitRequested: () -> Boolean = { false },
             recordingHooks: RecordingHooks = RecordingHooks(),
-            usbOtg: UsbOtgManager? = null,
-            usbClickEnabled: () -> Boolean = { false },
+            usbBoards: UsbBoards? = null,
         ): DeviceApiBundle {
             val mainScreenshotProvider: (fresh: Boolean) -> Bitmap? = { fresh ->
                 OverlayCoordinator.withoutOverlay {
@@ -184,7 +183,7 @@ class DeviceApiBundle(
                 screenshotProvider = screenshotProvider,
                 recordingCaptureProvider = recordingCaptureProvider,
                 captureProvider = captureProvider,
-                inputApi = InputApi(controllers, logBus, virtualScreen, usbOtg, usbClickEnabled),
+                inputApi = InputApi(controllers, logBus, virtualScreen, usbBoards),
                 deviceApi = DeviceApi(context, virtualScreen),
                 appApi = AppApi(context, logBus, shellExec, appListEnabled, virtualScreen, recordingHooks),
                 shellApi = ShellApi(controllers, logBus),

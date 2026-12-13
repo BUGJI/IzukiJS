@@ -81,7 +81,7 @@
     <string name="control_accessibility">Accessibility</string>
     <string name="control_shizuku">Shizuku</string>
     <string name="control_adb">Wireless debugging</string>
-    <string name="control_hid">HID (Bluetooth / USB)</string>
+    <string name="control_hid">Bluetooth HID</string>
     <string name="control_root">Root</string>
 
     <string name="capability_gesture">Gesture</string>
@@ -626,11 +626,8 @@
     <string name="ctrl_backends_desc">When disabled, the backend no longer participates in capability negotiation; existing connections (such as the accessibility service or Shizuku) are unaffected.</string>
     <string name="ctrl_open_permissions">Open Permissions &amp; capabilities</string>
     <string name="ctrl_usb_otg_title">USB HID</string>
-    <string name="ctrl_click_routing_title">Click routing</string>
-    <string name="ctrl_click_routing_follow">Follow operation priority</string>
-    <string name="ctrl_click_routing_usb_only">USB HID only</string>
-    <string name="ctrl_usb_otg_enable">Route input only through USB HID</string>
-    <string name="ctrl_usb_otg_description">Follows operation priority by default. USB HID only routes coordinate clicks over USB without fallback. Use the primary screen in its default portrait orientation; input aimed at a virtual screen still uses the virtual-screen path. Long presses and swipes also go only over USB and need protocol v2 board firmware; older firmware fails them. Complex gestures and other operations are unchanged.</string>
+    <string name="ctrl_click_routing_title">USB HID board</string>
+    <string name="ctrl_usb_otg_description">Once a USB board is connected, script input goes through it with no fallback on failure; without a board, operation priority applies. The OTG firmware handles taps, long presses and swipes; the generic HID firmware (IzukiJS_USB) also handles gestures, keys and text. The OTG firmware only supports the primary screen in its default portrait orientation; input aimed at a virtual screen still uses the virtual-screen path.</string>
     <string name="ctrl_usb_otg_unsupported">This device does not support USB host mode</string>
     <string name="ctrl_usb_otg_disconnected">Disconnected. Plug in a compatible board and connect.</string>
     <string name="ctrl_usb_otg_multiple">Multiple compatible boards found. Keep only one plugged in.</string>
@@ -642,8 +639,8 @@
     <string name="ctrl_usb_otg_connect">Connect USB</string>
     <string name="ctrl_usb_otg_disconnect">Disconnect USB</string>
     <string name="ctrl_usb_otg_manage">Open permissions to connect USB</string>
-    <string name="perm_usb_otg_description">Connect and authorize a compatible USB HID board to tap, long-press and swipe as a touchscreen.</string>
-    <string name="perm_usb_otg_route_hint">Connecting does not change input routing. Turn on the switch to send script taps, long presses and swipes through USB.</string>
+    <string name="perm_usb_otg_description">Connect a USB HID board (OTG or generic HID firmware). Once authorized, the board acts as a touchscreen and keyboard.</string>
+    <string name="perm_usb_otg_route_hint">Whichever board is connected is used: while connected, script taps, long presses and swipes (plus gestures, keys and text on the generic firmware) go through USB with no fallback.</string>
     <string name="ctrl_usb_otg_touch_count">Board touches received by Android: %1$d</string>
     <string name="run_mode_foreground">Foreground</string>
     <string name="run_mode_background">Background virtual display</string>
@@ -1192,20 +1189,6 @@
     <string name="hid_state_error">Connection error</string>
     <string name="hid_need_bt_permission">Bluetooth permission is required to scan devices</string>
     <string name="hid_enable_bt">Please turn on Bluetooth first</string>
-    <string name="hid_usb_title">USB HID board</string>
-    <string name="hid_usb_hint">Plug the USB HID board (IzukiJS_USB firmware) into the phone with a data cable. When it is ready, HID input goes over USB; otherwise over Bluetooth.</string>
-    <string name="hid_usb_state_unsupported">This phone does not support USB host (OTG)</string>
-    <string name="hid_usb_state_disconnected">Not connected</string>
-    <string name="hid_usb_state_permission">Plugged in, USB access needs permission</string>
-    <string name="hid_usb_state_pending">Waiting for USB permission…</string>
-    <string name="hid_usb_state_connecting">Connecting…</string>
-    <string name="hid_usb_state_ready">Ready · firmware %1$s</string>
-    <string name="hid_usb_state_ready_pending">Connected, waiting for the touch device to appear…</string>
-    <string name="hid_usb_state_error">Connection error. Replug the board and connect again</string>
-    <string name="hid_usb_connect">Connect USB board</string>
-    <string name="hid_usb_version_unknown">unknown version</string>
-    <string name="hid_active_link_usb">Verifying over the USB board</string>
-    <string name="hid_active_link_bluetooth">Verifying over the Bluetooth board</string>
 
     <!-- Scheduled tasks -->
     <string name="schedule_title">Scheduled tasks</string>

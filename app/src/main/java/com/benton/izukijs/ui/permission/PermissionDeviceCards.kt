@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import com.benton.izukijs.R
 import com.benton.izukijs.controller.adb.AdbConnectionManager
 import com.benton.izukijs.controller.usb.UsbOtgStatus
-import com.benton.izukijs.ui.common.SwitchRow
 import com.benton.izukijs.ui.common.UsbOtgConnectionStatus
 
 @Composable
@@ -135,11 +134,6 @@ internal fun UsbOtgPermissionCard(state: PermissionUiState, actions: PermissionA
 
                 UsbOtgStatus.UNSUPPORTED, UsbOtgStatus.MULTIPLE -> Unit
             }
-            SwitchRow(
-                label = stringResource(R.string.ctrl_usb_otg_enable),
-                checked = state.usbOtgClick,
-                onChange = actions.setUsbOtgClick,
-            )
             Text(
                 stringResource(R.string.perm_usb_otg_route_hint),
                 style = MaterialTheme.typography.bodySmall,

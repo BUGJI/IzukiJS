@@ -6,6 +6,8 @@ import com.benton.izukijs.controller.adb.AdbManager
 import com.benton.izukijs.controller.hid.HidManager
 import com.benton.izukijs.controller.root.RootManager
 import com.benton.izukijs.controller.shizuku.ShizukuManager
+import com.benton.izukijs.controller.hid.UsbHidLink
+import com.benton.izukijs.controller.usb.UsbBoards
 import com.benton.izukijs.controller.usb.UsbOtgManager
 import com.benton.izukijs.ocr.OcrProcessor
 import com.benton.izukijs.privileged.PrivilegedUnlockClient
@@ -71,6 +73,12 @@ class ControlContainer(
     val hidManager = HidManager(application, controllerManager, core.logBus, core.appScope)
 
     val usbOtg = UsbOtgManager(application, core.logBus)
+
+    /** 通用 HID 固件（IzukiJS_USB）的 USB 板链路。 */
+    val usbHid = UsbHidLink(application, core.logBus)
+
+    /** 「USB HID」唯一入口：老 OTG 固件和通用 HID 固件的板子，连上哪块用哪块。 */
+    val usbBoards = UsbBoards(usbOtg, usbHid, core.logBus, core.appScope)
 
     val adbManager = AdbManager(application, controllerManager, core.logBus, core.appScope)
 }

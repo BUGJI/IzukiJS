@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * HID 生命周期管理（蓝牙板 + USB 板）。任一链路就绪时注册 HidController，并给各自的板子同步数位板分辨率。
+ * 蓝牙 HID 生命周期管理。连接就绪时注册 HidController，并同步数位板分辨率。
  */
 class HidManager(
     private val context: Context,
@@ -27,20 +27,13 @@ class HidManager(
 
     val client = HidGattClient(context, logBus)
 
-    /** USB 版 HID 板（IzukiJS_USB 固件）。插着且就绪时优先于蓝牙。 */
-    val usb = UsbHidLink(context, logBus)
-
-    private val controller = HidController(client, logBus, usb)
+    private val controller = HidController(client, logBus)
 
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /** 最近一次下发到固件的分辨率，避免每次旋转回调重复写入。 */
     @Volatile
     private var lastResolution: Pair<Int, Int>? = null
-
-    /** USB 板每次握手后固件都按新会话处理，分辨率要重新下发，所以单独记。 */
-    @Volatile
-    private var lastUsbResolution: Pair<Int, Int>? = null
 
     fun init() {
         val lastAddress = prefs.getString(KEY_LAST_ADDRESS, null)
@@ -49,25 +42,17 @@ class HidManager(
         scope.launch {
             client.state.collectLatest { state ->
                 if (state == HidConnectionState.READY) {
+                    controllers.register(controller)
                     // 分辨率要等链路加密后再发：Control 特征要求 WRITE_ENC，
                     // 刚发现服务时的写入会被拒绝，导致固件屏幕尺寸仍为 0（坐标全挤到左上角）。
                     if (client.hidReady.value) syncResolution()
                 } else {
+                    controllers.unregister(ControlMode.HID)
                     // 重新连接后固件会丢失分辨率设置，下次就绪必须重新下发。
                     lastResolution = null
                 }
-                updateRegistration()
             }
         }
-
-        // USB 板：握手成功（IO 线程）后立即下发分辨率；状态 / 就绪 / 触摸设备变化时重新评估注册。
-        usb.onHandshake = {
-            lastUsbResolution = null
-            syncUsbResolution()
-        }
-        usb.onTouchChanged = { updateRegistration() }
-        scope.launch { usb.status.collect { updateRegistration() } }
-        scope.launch { usb.hidReady.collect { updateRegistration() } }
 
         // hidReady 依赖加密 + 系统 HID 主机订阅报表，比 state==READY 晚置位。
         // 它变化时必须主动 refresh，否则设置页 / 运行页一直显示「未就绪」。
@@ -100,7 +85,6 @@ class HidManager(
             object : ComponentCallbacks {
                 override fun onConfigurationChanged(newConfig: Configuration) {
                     syncResolution()
-                    syncUsbResolution()
                 }
 
                 @Suppress("OVERRIDE_DEPRECATION")
@@ -131,39 +115,7 @@ class HidManager(
 
     fun stopScan() = client.stopScan()
 
-    /** 蓝牙或 USB 任一链路处于连接状态就注册后端；是否可用由 [HidController.isReady] 实时判断。 */
-    private fun updateRegistration() {
-        val usbConnected = usb.status.value == UsbHidStatus.READY
-        if (client.state.value == HidConnectionState.READY || usbConnected) {
-            controllers.register(controller)
-        } else {
-            controllers.unregister(ControlMode.HID)
-        }
-        controllers.refresh()
-    }
-
-    fun connectUsb() = usb.connect()
-
-    fun disconnectUsb() {
-        lastUsbResolution = null
-        usb.disconnect()
-    }
-
-    /** 只在 USB 会话存在时发得出去（握手回调时状态还没切到 READY，但会话已挂上）。 */
-    fun syncUsbResolution() {
-        val resolution = screenResolution()
-        if (resolution == lastUsbResolution) return
-        if (usb.send(HidProtocol.setResolution(resolution.first, resolution.second))) lastUsbResolution = resolution
-    }
-
     fun syncResolution() {
-        val resolution = screenResolution()
-        if (resolution == lastResolution) return
-        lastResolution = resolution
-        client.send(HidProtocol.setResolution(resolution.first, resolution.second))
-    }
-
-    private fun screenResolution(): Pair<Int, Int> {
         val metrics = DisplayMetrics()
         val display = runCatching {
             context.getSystemService(DisplayManager::class.java)
@@ -177,7 +129,10 @@ class HidManager(
         }
         val width = metrics.widthPixels.coerceAtLeast(1)
         val height = metrics.heightPixels.coerceAtLeast(1)
-        return width to height
+        val resolution = width to height
+        if (resolution == lastResolution) return
+        lastResolution = resolution
+        client.send(HidProtocol.setResolution(width, height))
     }
 
     private companion object {

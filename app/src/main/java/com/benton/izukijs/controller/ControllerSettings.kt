@@ -17,6 +17,7 @@ data class ControllerSettings(
     val capabilityPreferences: Map<Capability, ControlMode> = emptyMap(),
     /** 被停用的后端不参与能力协商（服务连接本身不受影响）。 */
     val disabledModes: Set<ControlMode> = emptySet(),
+    /** 已不用：USB 板连上即走 USB（2026-12-13 去掉「仅通过 USB HID 操作」开关）。保留字段只为兼容旧备份。 */
     val usbOtgClick: Boolean = false,
 )
 

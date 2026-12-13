@@ -81,7 +81,7 @@
     <string name="control_accessibility">无障碍</string>
     <string name="control_shizuku">Shizuku</string>
     <string name="control_adb">无线调试</string>
-    <string name="control_hid">HID（蓝牙 / USB）</string>
+    <string name="control_hid">蓝牙 HID</string>
     <string name="control_root">Root</string>
 
     <string name="capability_gesture">手势</string>
@@ -624,11 +624,8 @@
     <string name="ctrl_backends_desc">关闭后该后端不参与能力协商；已建立的连接（如无障碍服务、Shizuku）本身不受影响。</string>
     <string name="ctrl_open_permissions">前往权限与能力</string>
     <string name="ctrl_usb_otg_title">USB HID</string>
-    <string name="ctrl_click_routing_title">点击方式</string>
-    <string name="ctrl_click_routing_follow">沿用操作优先级</string>
-    <string name="ctrl_click_routing_usb_only">仅 USB HID</string>
-    <string name="ctrl_usb_otg_enable">仅通过 USB HID 操作</string>
-    <string name="ctrl_usb_otg_description">默认沿用操作优先级。选择仅 USB HID 后，坐标点击仅走 USB，不回退；只支持默认方向的竖屏主屏，不支持旋转；目标是虚拟屏时仍走原有的虚拟屏注入。长按、滑动同样仅走 USB，需要声明协议 v2 的板端固件；旧固件返回失败。复杂手势与其他操作不变。</string>
+    <string name="ctrl_click_routing_title">USB HID 板</string>
+    <string name="ctrl_usb_otg_description">插上 USB 板并连上后，脚本输入走 USB 板，失败时不回退其他方式；没连 USB 板时沿用操作优先级。老 OTG 固件只管点击、长按、滑动；通用 HID 固件（IzukiJS_USB）还管手势、按键和文字。老 OTG 固件只支持默认方向的竖屏主屏；目标是虚拟屏时仍走原有的虚拟屏注入。</string>
     <string name="ctrl_usb_otg_unsupported">此设备不支持 USB 主机模式</string>
     <string name="ctrl_usb_otg_disconnected">未连接。请插入兼容板并点击连接。</string>
     <string name="ctrl_usb_otg_multiple">检测到多块兼容板，请只保留一块</string>
@@ -640,8 +637,8 @@
     <string name="ctrl_usb_otg_connect">连接 USB</string>
     <string name="ctrl_usb_otg_disconnect">断开 USB</string>
     <string name="ctrl_usb_otg_manage">前往权限与能力连接 USB</string>
-    <string name="perm_usb_otg_description">连接兼容的 USB HID 板，授权后由板子模拟触屏完成点击、长按和滑动。</string>
-    <string name="perm_usb_otg_route_hint">USB 连接和操作开关分开：只有打开开关，脚本的点击、长按、滑动才走 USB。</string>
+    <string name="perm_usb_otg_description">连接 USB HID 板（老 OTG 固件或通用 HID 固件），授权后由板子模拟触屏和键盘完成操作。</string>
+    <string name="perm_usb_otg_route_hint">连上哪块用哪块：板子连着时，脚本的点击、长按、滑动（通用固件还有手势、按键、文字）都走 USB，失败不回退其他方式。</string>
     <string name="ctrl_usb_otg_target" translatable="false">IZUKIOTGTARGET</string>
     <string name="ctrl_usb_otg_touch_count">Android 收到的板端触摸：%1$d 次</string>
     <string name="run_mode_foreground">前台</string>
@@ -1190,20 +1187,6 @@
     <string name="hid_state_error">连接错误</string>
     <string name="hid_need_bt_permission">需要蓝牙权限才能扫描设备</string>
     <string name="hid_enable_bt">请先开启蓝牙</string>
-    <string name="hid_usb_title">USB HID 板</string>
-    <string name="hid_usb_hint">用数据线把 USB HID 板（IzukiJS_USB 固件）插到手机上。USB 板就绪时，HID 操作优先走 USB，否则走蓝牙。</string>
-    <string name="hid_usb_state_unsupported">这台手机不支持 USB 主机（OTG）</string>
-    <string name="hid_usb_state_disconnected">未连接</string>
-    <string name="hid_usb_state_permission">已插入，需要授权 USB 访问</string>
-    <string name="hid_usb_state_pending">等待 USB 授权…</string>
-    <string name="hid_usb_state_connecting">连接中…</string>
-    <string name="hid_usb_state_ready">已就绪 · 固件 %1$s</string>
-    <string name="hid_usb_state_ready_pending">已连接，等待手机出现触摸设备…</string>
-    <string name="hid_usb_state_error">连接出错，请重新插拔后再连</string>
-    <string name="hid_usb_connect">连接 USB 板</string>
-    <string name="hid_usb_version_unknown">版本未知</string>
-    <string name="hid_active_link_usb">验证走 USB 板</string>
-    <string name="hid_active_link_bluetooth">验证走蓝牙板</string>
 
     <!-- 定时任务 -->
     <string name="schedule_title">定时任务</string>

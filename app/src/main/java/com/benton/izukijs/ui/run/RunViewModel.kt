@@ -58,9 +58,10 @@ class RunViewModel(container: AppContainer) : ScriptLaunchViewModel(container) {
         container.controllerManager.effectiveReadyModes.collectInto { state, value ->
             state.copy(readyModes = value)
         }
-        combine(container.controllerSettingsRepository.settings, container.control.usbOtg.status) { settings, status ->
-            settings.usbOtgClick && status == UsbOtgStatus.READY
-        }.collectInto { state, value -> state.copy(usbOtgReady = value) }
+        // 连上哪块 USB 板就用哪块：板子连着即可操作。
+        container.control.usbBoards.status.collectInto { state, value ->
+            state.copy(usbOtgReady = value == UsbOtgStatus.READY)
+        }
         container.screenCapture.active.collectInto { state, value ->
             state.copy(screenCaptureActive = value)
         }

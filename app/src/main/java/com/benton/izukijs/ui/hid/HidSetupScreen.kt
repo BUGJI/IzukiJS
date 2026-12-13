@@ -63,8 +63,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.benton.izukijs.R
 import com.benton.izukijs.controller.hid.HidConnectionState
-import com.benton.izukijs.controller.hid.HidController
-import com.benton.izukijs.controller.hid.UsbHidStatus
 import com.benton.izukijs.ui.common.ConfirmDialog
 import com.benton.izukijs.ui.common.EmptyState
 import com.benton.izukijs.ui.common.IzukiPageScaffold
@@ -87,12 +85,6 @@ fun HidSetupScreen(onBack: () -> Unit) {
     val hidReady by client.hidReady.collectAsStateWithLifecycle()
     val reconnecting by client.reconnecting.collectAsStateWithLifecycle()
     val resolution by client.dongleResolution.collectAsStateWithLifecycle()
-    val usbStatus by manager.usb.status.collectAsStateWithLifecycle()
-    val usbHidReady by manager.usb.hidReady.collectAsStateWithLifecycle()
-    val usbVersion by manager.usb.firmwareVersion.collectAsStateWithLifecycle()
-    val usbTouch by manager.usb.touchPresent.collectAsStateWithLifecycle()
-    // 验证点击走当前生效的链路（USB 就绪优先），与脚本实际使用的一致。
-    val usbActive = usbStatus == UsbHidStatus.READY && usbHidReady && usbTouch
 
     // HID 回环验证：把绝对坐标点击注入到检测靶点的真实屏幕坐标，命中即证明通路可用。
     val scope = rememberCoroutineScope()
@@ -144,14 +136,7 @@ fun HidSetupScreen(onBack: () -> Unit) {
                 .fillMaxWidth()
                 .fillMaxHeight(),
         ) {
-            UsbHidCard(
-                status = usbStatus,
-                touchReady = usbActive,
-                version = usbVersion,
-                onConnect = { manager.connectUsb() },
-                onDisconnect = { manager.disconnectUsb() },
-            )
-            Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+            Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(stringResource(R.string.hid_connection_status), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
@@ -216,15 +201,6 @@ fun HidSetupScreen(onBack: () -> Unit) {
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                             )
-                            if (hidReady || usbActive) {
-                                Text(
-                                    stringResource(
-                                        if (usbActive) R.string.hid_active_link_usb else R.string.hid_active_link_bluetooth,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -245,15 +221,14 @@ fun HidSetupScreen(onBack: () -> Unit) {
                                 Text(stringResource(R.string.hid_forget))
                             }
                         }
-                        if (hidReady || usbActive) {
+                        if (hidReady) {
                             OutlinedButton(
                                 enabled = verifyState != VerifyState.WAITING && targetCenter != null,
                                 onClick = {
                                     val center = targetCenter ?: return@OutlinedButton
                                     hit = false
                                     verifyState = VerifyState.WAITING
-                                    HidController.selectLink(client, manager.usb)
-                                        .send(HidProtocol.tap(center.x, center.y, HID_VERIFY_TAP_MS))
+                                    client.send(HidProtocol.tap(center.x, center.y, HID_VERIFY_TAP_MS))
                                     scope.launch {
                                         delay(HID_VERIFY_TIMEOUT_MS)
                                         if (verifyState == VerifyState.WAITING) {
@@ -305,62 +280,6 @@ fun HidSetupScreen(onBack: () -> Unit) {
             },
             onDismiss = { showForgetConfirm = false },
         )
-    }
-}
-
-/** USB HID 板：状态 + 连接 / 断开。验证点击用下方「连接状态」卡片里的靶点。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun UsbHidCard(
-    status: UsbHidStatus,
-    touchReady: Boolean,
-    version: String?,
-    onConnect: () -> Unit,
-    onDisconnect: () -> Unit,
-) {
-    Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(stringResource(R.string.hid_usb_title), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                when (status) {
-                    UsbHidStatus.UNSUPPORTED -> stringResource(R.string.hid_usb_state_unsupported)
-                    UsbHidStatus.DISCONNECTED -> stringResource(R.string.hid_usb_state_disconnected)
-                    UsbHidStatus.PERMISSION_REQUIRED -> stringResource(R.string.hid_usb_state_permission)
-                    UsbHidStatus.PERMISSION_PENDING -> stringResource(R.string.hid_usb_state_pending)
-                    UsbHidStatus.CONNECTING -> stringResource(R.string.hid_usb_state_connecting)
-                    UsbHidStatus.READY ->
-                        if (touchReady) {
-                            stringResource(
-                                R.string.hid_usb_state_ready,
-                                version ?: stringResource(R.string.hid_usb_version_unknown),
-                            )
-                        } else {
-                            stringResource(R.string.hid_usb_state_ready_pending)
-                        }
-                    UsbHidStatus.ERROR -> stringResource(R.string.hid_usb_state_error)
-                },
-                color = if (status == UsbHidStatus.ERROR) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                stringResource(R.string.hid_usb_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (status != UsbHidStatus.UNSUPPORTED) {
-                Spacer(Modifier.height(12.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    when (status) {
-                        UsbHidStatus.READY ->
-                            OutlinedButton(onClick = onDisconnect) { Text(stringResource(R.string.hid_disconnect)) }
-                        UsbHidStatus.PERMISSION_PENDING, UsbHidStatus.CONNECTING -> Unit
-                        else -> Button(onClick = onConnect) { Text(stringResource(R.string.hid_usb_connect)) }
-                    }
-                }
-            }
-        }
     }
 }
 

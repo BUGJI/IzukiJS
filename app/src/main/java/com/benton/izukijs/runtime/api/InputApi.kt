@@ -10,6 +10,7 @@ import com.benton.izukijs.controller.GestureStroke
 import com.benton.izukijs.controller.ImeStateProbe
 import com.benton.izukijs.controller.TextInputMethod
 import com.benton.izukijs.controller.record.RecordingSuppression
+import com.benton.izukijs.controller.usb.UsbBoards
 import com.benton.izukijs.controller.usb.UsbOtgManager
 import com.benton.izukijs.controller.usb.UsbOtgMotionResult
 import com.benton.izukijs.developer.DeveloperTuning
@@ -32,9 +33,26 @@ class InputApi(
     private val controllers: ControllerManager,
     private val logBus: LogBus,
     private val virtualScreen: VirtualScreenManager? = null,
-    private val usbOtg: UsbOtgManager? = null,
-    private val usbClickEnabled: () -> Boolean = { false },
+    /** 「USB HID」入口（老 OTG 固件 / 通用 HID 固件）。连上哪块板子，脚本输入就走哪块。 */
+    private val usbBoards: UsbBoards? = null,
 ) {
+
+    private val usbOtg: UsbOtgManager? get() = usbBoards?.otg
+
+    /**
+     * 通用 HID 固件的 USB 板连着时，这次输入交给它：点击、长按、滑动、手势、按键、文字都走 USB，
+     * 失败返回 false，不回退其他后端。USB 板只能触摸主屏：虚拟屏是目标时普通输入仍走虚拟屏注入，
+     * 显式 `target=main`（[mainTarget]）才不受虚拟屏影响。
+     */
+    private fun usbHid(mainTarget: Boolean = false): DeviceController? =
+        if (mainTarget || controllers.targetDisplayId == null) usbBoards?.activeHid() else null
+
+    /** USB HID 板执行一次输入并记日志；不回退其他后端。 */
+    private fun usbHidInput(label: String, block: () -> Boolean): Boolean {
+        val ok = OverlayCoordinator.withoutOverlay(block)
+        logBus.debug("$label → USB HID ${if (ok) "✓" else "✗（不回退其他后端）"}")
+        return ok
+    }
 
     private fun gestureController(): DeviceController? =
         controllers.controllerFor(Capability.GESTURE)
@@ -73,6 +91,9 @@ class InputApi(
     @JavascriptInterface
     fun click(x: Double, y: Double): Boolean {
         consecutiveBacks = 0
+        usbHid()?.let { hid ->
+            return usbHidInput("点击 (${x.toInt()}, ${y.toInt()})") { hid.click(x.toFloat(), y.toFloat()) }
+        }
         if (usbRouted(mainTarget = false)) return usbClick(x, y, mainTarget = false)
         val controller = gestureController()
         val ok = controller?.let {
@@ -85,6 +106,9 @@ class InputApi(
     /** 显式点击主屏；用于虚拟屏目标激活时的 `target=main`。 */
     fun clickOnMainDisplay(x: Double, y: Double): Boolean {
         consecutiveBacks = 0
+        usbHid(mainTarget = true)?.let { hid ->
+            return usbHidInput("点击主屏 (${x.toInt()}, ${y.toInt()})") { hid.click(x.toFloat(), y.toFloat()) }
+        }
         if (usbRouted(mainTarget = true)) return usbClick(x, y, mainTarget = true)
         val controller = mainDisplayController()
         val ok = controller?.let {
@@ -95,15 +119,18 @@ class InputApi(
     }
 
     /**
-     * 「仅 USB OTG」是否接管这次输入。USB 板只能触摸主屏：虚拟屏是目标时普通输入
-     * 仍走原有的虚拟屏注入；显式 `target=main`（[mainTarget]）才不受虚拟屏影响。
+     * 老 OTG 固件的 USB 板连着时，点击 / 长按 / 滑动交给它（手势、按键、文字它做不了，走原有后端）。
+     * USB 板只能触摸主屏：虚拟屏是目标时普通输入仍走原有的虚拟屏注入；显式 `target=main`
+     * （[mainTarget]）才不受虚拟屏影响。
      */
     private fun usbRouted(mainTarget: Boolean): Boolean =
-        usbClickEnabled() && (mainTarget || controllers.targetDisplayId == null)
+        usbBoards?.otgConnected() == true && (mainTarget || controllers.targetDisplayId == null)
 
-    internal fun isUsbOtgReady(): Boolean = usbReady(mainTarget = false)
+    /** USB 板连着且现在能执行输入（脚本 `permissions.usbOtg()`）。 */
+    internal fun isUsbOtgReady(): Boolean = usbHid() != null || usbReady(mainTarget = false)
 
-    internal fun isUsbOnly(): Boolean = usbClickEnabled()
+    /** 有 USB 板连着：此时主屏点击 / 长按 / 滑动只走 USB（`permissions.canControl()` 只看 USB 板）。 */
+    internal fun isUsbOnly(): Boolean = usbBoards?.connected() == true
 
     private fun usbReady(mainTarget: Boolean): Boolean = usbRouted(mainTarget) && usbOtg?.canTap() == true
 
@@ -161,6 +188,11 @@ class InputApi(
     @JavascriptInterface
     fun longClick(x: Double, y: Double, durationMillis: Double): Boolean {
         consecutiveBacks = 0
+        usbHid()?.let { hid ->
+            return usbHidInput("长按 (${x.toInt()}, ${y.toInt()}) ${durationMillis.toLong()}ms") {
+                hid.longClick(x.toFloat(), y.toFloat(), durationMillis.toLong())
+            }
+        }
         if (usbRouted(mainTarget = false)) {
             return usbMotion("长按", false, durationMillis) { usb, ms, selected -> usb.press(x, y, ms, selected) }
         }
@@ -179,6 +211,11 @@ class InputApi(
     /** 显式长按主屏；用于虚拟屏目标激活时的 `target=main`。 */
     fun longClickOnMainDisplay(x: Double, y: Double, durationMillis: Double): Boolean {
         consecutiveBacks = 0
+        usbHid(mainTarget = true)?.let { hid ->
+            return usbHidInput("长按主屏 (${x.toInt()}, ${y.toInt()}) ${durationMillis.toLong()}ms") {
+                hid.longClick(x.toFloat(), y.toFloat(), durationMillis.toLong())
+            }
+        }
         if (usbRouted(mainTarget = true)) {
             return usbMotion("长按", true, durationMillis) { usb, ms, selected -> usb.press(x, y, ms, selected) }
         }
@@ -213,6 +250,11 @@ class InputApi(
         durationMillis: Double,
     ): Boolean {
         consecutiveBacks = 0
+        usbHid()?.let { hid ->
+            return usbHidInput(
+                "滑动 (${x1.toInt()}, ${y1.toInt()})→(${x2.toInt()}, ${y2.toInt()}) ${durationMillis.toLong()}ms",
+            ) { hid.swipe(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat(), durationMillis.toLong()) }
+        }
         if (usbRouted(mainTarget = false)) {
             return usbMotion("滑动", false, durationMillis) { usb, ms, selected -> usb.swipe(x1, y1, x2, y2, ms, selected) }
         }
@@ -256,6 +298,9 @@ class InputApi(
         }
         val summary = "手势 ${strokes.size} 段 / ${strokes.sumOf { it.points.size }} 点" +
             " [起点 ${strokes.first().points.first().let { "(${it.x.toInt()}, ${it.y.toInt()})" }}]"
+        usbHid()?.let { hid ->
+            return usbHidInput(summary) { hid.gesture(strokes) }
+        }
         // 先尊重能力协商结果（例如把「手势」固定到 HID / 无障碍）；只要它支持复杂
         // 轨迹就直接执行。否则找其它支持复杂轨迹的后端兜底，避免曲线与停顿被降级
         // 成分段直线而失真。
@@ -401,7 +446,7 @@ class InputApi(
             logBus.warn("虚拟屏没有 launcher，home 键不会生效；请改用 back 或 app.launch")
             return false
         }
-        val controller = controllers.controllerFor(Capability.KEY)
+        val controller = usbHid() ?: controllers.controllerFor(Capability.KEY)
         val ok = controller?.pressKey(keyCode) ?: false
         logBus.debug("按键 keyCode=$keyCode${controller.resultTag(ok)}")
         return ok
@@ -432,7 +477,7 @@ class InputApi(
             .coerceIn(0, MAX_VERIFY_TIMEOUT_MS)
             .toLong()
 
-        val controller = controllers.controllerFor(Capability.TEXT)
+        val controller = textController()
         val virtual = virtualScreen?.takeIf { it.isActive() }
         val focused = controller?.hasEditableFocus()
         val beforeSeq = if (verify && virtual != null) virtual.frameSeq() else null
@@ -485,7 +530,7 @@ class InputApi(
 
     private fun input(text: String, method: TextInputMethod): Boolean {
         consecutiveBacks = 0
-        val controller = controllers.controllerFor(Capability.TEXT)
+        val controller = textController()
         val ok = controller?.inputText(text, method) ?: false
         logBus.debug("输入文本 \"${text.preview()}\" [${method.name.lowercase()}]${controller.resultTag(ok)}")
         return ok
@@ -493,7 +538,10 @@ class InputApi(
 
     /** 最近一次输入是否走剪贴板、以及原剪贴板是否恢复；null 表示未走剪贴板后端。 */
     fun lastClipboardRestored(): Boolean? =
-        controllers.controllerFor(Capability.TEXT)?.lastClipboardRestored()
+        textController()?.lastClipboardRestored()
+
+    /** 文字输入后端：通用 HID 固件的 USB 板连着时用它，否则按能力协商。 */
+    private fun textController(): DeviceController? = usbHid() ?: controllers.controllerFor(Capability.TEXT)
 
     /**
      * 收起软键盘并校验结果。
@@ -582,7 +630,10 @@ class InputApi(
 
     private fun DeviceController?.resultTag(ok: Boolean): String {
         val mode: ControlMode? = this?.mode
-        val target = mode?.displayName ?: "无可用后端"
+        val target = when {
+            this != null && this === usbBoards?.activeHid() -> "USB HID"
+            else -> mode?.displayName ?: "无可用后端"
+        }
         return " → $target ${if (ok) "✓" else "✗"}"
     }
 
