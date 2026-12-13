@@ -83,7 +83,7 @@ internal fun HidCard(state: PermissionUiState, actions: PermissionActions) {
         status = stringResource(if (state.hidReady) R.string.common_ready else R.string.common_not_ready),
         ready = state.hidReady,
         onShowInfo = { actions.showInfo(info) },
-        titleSuffix = state.hidFirmware?.takeIf { state.hidReady }?.let { "v$it" },
+        titleSuffix = state.hidFirmware?.takeIf { state.hidReady },
         action = {
             CapabilityActions(
                 actionLabel = stringResource(if (state.hidReady) R.string.perm_action_manage else R.string.perm_action_connect),
