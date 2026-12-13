@@ -639,7 +639,6 @@
     <string name="ctrl_usb_otg_disconnect">断开 USB</string>
     <string name="ctrl_usb_otg_manage">前往权限与能力连接 USB</string>
     <string name="perm_usb_otg_description">连接 USB HID 板（老 OTG 固件或通用 HID 固件），授权后由板子模拟触屏和键盘完成操作。</string>
-    <string name="perm_usb_otg_route_hint">连上后作为「USB HID」后端参与操作优先级；想让脚本固定走 USB，到「设置 → 控制后端 → 操作优先级」选「USB HID」。</string>
     <string name="ctrl_usb_otg_target" translatable="false">IZUKIOTGTARGET</string>
     <string name="ctrl_usb_otg_touch_count">Android 收到的板端触摸：%1$d 次</string>
     <string name="run_mode_foreground">前台</string>

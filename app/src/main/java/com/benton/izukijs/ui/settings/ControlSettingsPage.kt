@@ -212,11 +212,6 @@ private fun ClickRoutingCard(
         TextButton(onClick = onOpenSetup) {
             Text(stringResource(R.string.ctrl_usb_otg_manage))
         }
-        Text(
-            stringResource(R.string.ctrl_usb_otg_description),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

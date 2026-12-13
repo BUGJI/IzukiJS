@@ -641,7 +641,6 @@
     <string name="ctrl_usb_otg_disconnect">Disconnect USB</string>
     <string name="ctrl_usb_otg_manage">Open permissions to connect USB</string>
     <string name="perm_usb_otg_description">Connect a USB HID board (OTG or generic HID firmware). Once authorized, the board acts as a touchscreen and keyboard.</string>
-    <string name="perm_usb_otg_route_hint">Once connected it joins the operation priority as \"USB HID\". To always send script input over USB, choose \"USB HID\" in Settings → Control backends → Operation priority.</string>
     <string name="ctrl_usb_otg_touch_count">Board touches received by Android: %1$d</string>
     <string name="run_mode_foreground">Foreground</string>
     <string name="run_mode_background">Background virtual display</string>

@@ -631,6 +631,14 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
          * 的 `USB.productName(...)` 逐字一致；界面改名（USB HID）不能改它，改了就识别不出板子。
          */
         internal const val USB_OTG_PRODUCT_NAME = "Izuki USB OTG HID"
+
+        /**
+         * 认板子：VID/PID 必须对上；部分系统在拿到 USB 权限前读不到产品名（返回 null），
+         * 读不到时先放行（打开后再按接口结构和握手核对），读到了就必须逐字一致。
+         */
+        internal fun matchesBoard(vendorId: Int, productId: Int, productName: String?): Boolean =
+            vendorId == USB_OTG_VID && productId == USB_OTG_PID &&
+                (productName == null || productName == USB_OTG_PRODUCT_NAME)
         private const val HELLO_ATTEMPTS = 3
 
         /**
@@ -651,9 +659,8 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
             else @Suppress("DEPRECATION") intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
 
         private fun findPort(device: UsbDevice): Port? {
-            if (device.vendorId != USB_OTG_VID || device.productId != USB_OTG_PID ||
-                device.productName != USB_OTG_PRODUCT_NAME
-            ) return null
+            val name = runCatching { device.productName }.getOrNull()
+            if (!matchesBoard(device.vendorId, device.productId, name)) return null
             val interfaces = (0 until device.interfaceCount).map(device::getInterface)
             if (interfaces.count { it.interfaceClass == UsbConstants.USB_CLASS_HID } != 1) return null
             val control = interfaces.singleOrNull {

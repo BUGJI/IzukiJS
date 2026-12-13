@@ -2,6 +2,8 @@ package com.benton.izukijs.controller.usb
 
 import com.benton.izukijs.controller.hid.UsbHidStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -45,5 +47,14 @@ class UsbBoardsTest {
         // 只是插着、还在授权 / 连接中：不注册。
         assertNull(UsbBoards.registeredKind(UsbOtgStatus.PERMISSION_REQUIRED, UsbHidStatus.PERMISSION_REQUIRED))
         assertNull(UsbBoards.registeredKind(UsbOtgStatus.DISCONNECTED, UsbHidStatus.CONNECTING))
+    }
+
+    @Test
+    fun otgBoardIsFoundBeforeUsbPermission() {
+        assertTrue(UsbOtgManager.matchesBoard(0x303a, 0x4003, "Izuki USB OTG HID"))
+        // 未授权时部分系统读不到产品名：按 VID/PID 放行。
+        assertTrue(UsbOtgManager.matchesBoard(0x303a, 0x4003, null))
+        assertFalse(UsbOtgManager.matchesBoard(0x303a, 0x4003, "Izuki USB HID"))
+        assertFalse(UsbOtgManager.matchesBoard(0x303a, 0x4004, null))
     }
 }

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -134,11 +133,6 @@ internal fun UsbOtgPermissionCard(state: PermissionUiState, actions: PermissionA
 
                 UsbOtgStatus.UNSUPPORTED, UsbOtgStatus.MULTIPLE -> Unit
             }
-            Text(
-                stringResource(R.string.perm_usb_otg_route_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         },
     )
 }
