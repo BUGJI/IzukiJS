@@ -10,14 +10,22 @@ import com.benton.izukijs.core.log.LogBus
 import kotlin.math.roundToInt
 
 /**
- * 蓝牙 HID 控制后端。手机作 HID 主机，通过外部数位板狗以绝对坐标注入输入。
+ * HID 控制后端。手机作 HID 主机，通过外部数位板狗以绝对坐标注入输入。
+ *
+ * 板子有两种：蓝牙板和 USB 板（固件输入层同源，协议 v3 相同）。USB 板插着且就绪时走 USB，
+ * 否则走蓝牙；两条链路都不就绪时本后端不就绪。
  *
  * 能力：绝对坐标指针、单指手势、键盘、文本。无控件树/截图/Shell。
  */
 class HidController(
-    private val client: HidGattClient,
+    private val bluetooth: HidLink,
     private val logBus: LogBus,
+    private val usb: HidLink? = null,
 ) : DeviceController {
+
+    /** 当前使用的链路：USB 就绪优先，其次蓝牙（不就绪时 send 会返回 false）。 */
+    private val client: HidLink
+        get() = selectLink(bluetooth, usb)
 
     override val mode: ControlMode = ControlMode.HID
 
@@ -64,19 +72,21 @@ class HidController(
     override fun pressKey(keyCode: Int): Boolean {
         val usage = keyUsage(keyCode)
         if (usage == null) return false
-        client.send(HidProtocol.key(usage, 0, true))
-        client.send(HidProtocol.key(usage, 0, false))
+        val link = client
+        link.send(HidProtocol.key(usage, 0, true))
+        link.send(HidProtocol.key(usage, 0, false))
         return true
     }
 
     override fun inputText(text: String): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
         if (bytes.isEmpty()) return true
+        val link = client
         var sent = false
         var offset = 0
         while (offset < bytes.size) {
             val end = alignToUtf8Boundary(bytes, minOf(offset + MAX_TEXT_CHUNK_BYTES, bytes.size))
-            if (!client.send(HidProtocol.text(bytes.copyOfRange(offset, end)))) return sent
+            if (!link.send(HidProtocol.text(bytes.copyOfRange(offset, end)))) return sent
             sent = true
             offset = end
         }
@@ -94,12 +104,13 @@ class HidController(
     override fun supportsGesture(): Boolean = client.supportsGesture()
 
     override fun gesture(strokes: List<GestureStroke>): Boolean {
-        if (!client.isReady || !client.supportsGesture()) return false
+        val link = client
+        if (!link.isReady || !link.supportsGesture()) return false
         var sent = false
         for (stroke in strokes) {
             for (frame in strokeToFrames(stroke)) {
                 logBus.debug("HID 手势帧: ${frame.toHex()}")
-                if (client.send(frame)) sent = true
+                if (link.send(frame)) sent = true
             }
         }
         return sent
@@ -165,9 +176,16 @@ class HidController(
         else -> null
     }
 
-    private companion object {
-        /** 单帧文本上限（字节）。预留 MTU 余量，同时避免协议 u16 长度回绕。 */
-        const val MAX_TEXT_CHUNK_BYTES = 512
+    internal companion object {
+        /** USB 就绪优先，其次蓝牙；都不就绪时返回蓝牙（发送会失败、不会误走 USB）。 */
+        internal fun selectLink(bluetooth: HidLink, usb: HidLink?): HidLink =
+            if (usb != null && usb.isReady) usb else bluetooth
+
+        /**
+         * 单帧文本上限（字节）：两种固件都只收不超过 [HidProtocol.MAX_FRAME_BYTES] 的帧，
+         * CMD_TEXT 帧头占 3 字节。超过的帧会被板子整帧丢弃。
+         */
+        const val MAX_TEXT_CHUNK_BYTES = HidProtocol.MAX_FRAME_BYTES - 3
 
         const val HID_USAGE_A = 0x04
         const val HID_USAGE_1 = 0x1E

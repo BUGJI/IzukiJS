@@ -81,7 +81,7 @@
     <string name="control_accessibility">无障碍</string>
     <string name="control_shizuku">Shizuku</string>
     <string name="control_adb">无线调试</string>
-    <string name="control_hid">蓝牙 HID</string>
+    <string name="control_hid">HID（蓝牙 / USB）</string>
     <string name="control_root">Root</string>
 
     <string name="capability_gesture">手势</string>
@@ -1169,6 +1169,20 @@
     <string name="hid_state_error">连接错误</string>
     <string name="hid_need_bt_permission">需要蓝牙权限才能扫描设备</string>
     <string name="hid_enable_bt">请先开启蓝牙</string>
+    <string name="hid_usb_title">USB HID 板</string>
+    <string name="hid_usb_hint">用数据线把 USB HID 板（IzukiJS_USB 固件）插到手机上。USB 板就绪时，HID 操作优先走 USB，否则走蓝牙。</string>
+    <string name="hid_usb_state_unsupported">这台手机不支持 USB 主机（OTG）</string>
+    <string name="hid_usb_state_disconnected">未连接</string>
+    <string name="hid_usb_state_permission">已插入，需要授权 USB 访问</string>
+    <string name="hid_usb_state_pending">等待 USB 授权…</string>
+    <string name="hid_usb_state_connecting">连接中…</string>
+    <string name="hid_usb_state_ready">已就绪 · 固件 %1$s</string>
+    <string name="hid_usb_state_ready_pending">已连接，等待手机出现触摸设备…</string>
+    <string name="hid_usb_state_error">连接出错，请重新插拔后再连</string>
+    <string name="hid_usb_connect">连接 USB 板</string>
+    <string name="hid_usb_version_unknown">版本未知</string>
+    <string name="hid_active_link_usb">验证走 USB 板</string>
+    <string name="hid_active_link_bluetooth">验证走蓝牙板</string>
 
     <!-- 定时任务 -->
     <string name="schedule_title">定时任务</string>

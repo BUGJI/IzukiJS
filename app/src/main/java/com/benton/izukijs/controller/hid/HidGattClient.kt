@@ -36,7 +36,7 @@ data class HidDevice(val name: String, val address: String, val rssi: Int)
 class HidGattClient(
     private val context: Context,
     private val logBus: LogBus,
-) {
+) : HidLink {
 
     private val adapter: BluetoothAdapter? =
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -67,7 +67,7 @@ class HidGattClient(
     val protocolVersion: Int get() = _protocolVersion
 
     /** 固件是否支持 CMD_GESTURE（复杂轨迹 / 停顿）。 */
-    fun supportsGesture(): Boolean = _protocolVersion >= HidProtocol.MIN_GESTURE_VERSION
+    override fun supportsGesture(): Boolean = _protocolVersion >= HidProtocol.MIN_GESTURE_VERSION
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -157,7 +157,7 @@ class HidGattClient(
     @Volatile
     private var connectingSince = 0L
 
-    val isReady: Boolean get() =
+    override val isReady: Boolean get() =
         _state.value == HidConnectionState.READY && _hidReady.value
 
     // ---- 权限 ----
@@ -687,7 +687,7 @@ class HidGattClient(
     // ---- 下发 ----
 
     /** 入队一帧控制数据。返回 true 表示已接受（并不代表已发送成功）。 */
-    fun send(payload: ByteArray): Boolean {
+    override fun send(payload: ByteArray): Boolean {
         if (bluetoothGatt == null || controlChar == null || !hasPermissions()) return false
         synchronized(pendingWrites) {
             if (pendingWrites.size >= MAX_PENDING_WRITES) {

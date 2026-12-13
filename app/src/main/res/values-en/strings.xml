@@ -81,7 +81,7 @@
     <string name="control_accessibility">Accessibility</string>
     <string name="control_shizuku">Shizuku</string>
     <string name="control_adb">Wireless debugging</string>
-    <string name="control_hid">Bluetooth HID</string>
+    <string name="control_hid">HID (Bluetooth / USB)</string>
     <string name="control_root">Root</string>
 
     <string name="capability_gesture">Gesture</string>
@@ -1172,6 +1172,20 @@
     <string name="hid_state_error">Connection error</string>
     <string name="hid_need_bt_permission">Bluetooth permission is required to scan devices</string>
     <string name="hid_enable_bt">Please turn on Bluetooth first</string>
+    <string name="hid_usb_title">USB HID board</string>
+    <string name="hid_usb_hint">Plug the USB HID board (IzukiJS_USB firmware) into the phone with a data cable. When it is ready, HID input goes over USB; otherwise over Bluetooth.</string>
+    <string name="hid_usb_state_unsupported">This phone does not support USB host (OTG)</string>
+    <string name="hid_usb_state_disconnected">Not connected</string>
+    <string name="hid_usb_state_permission">Plugged in, USB access needs permission</string>
+    <string name="hid_usb_state_pending">Waiting for USB permission…</string>
+    <string name="hid_usb_state_connecting">Connecting…</string>
+    <string name="hid_usb_state_ready">Ready · firmware %1$s</string>
+    <string name="hid_usb_state_ready_pending">Connected, waiting for the touch device to appear…</string>
+    <string name="hid_usb_state_error">Connection error. Replug the board and connect again</string>
+    <string name="hid_usb_connect">Connect USB board</string>
+    <string name="hid_usb_version_unknown">unknown version</string>
+    <string name="hid_active_link_usb">Verifying over the USB board</string>
+    <string name="hid_active_link_bluetooth">Verifying over the Bluetooth board</string>
 
     <!-- Scheduled tasks -->
     <string name="schedule_title">Scheduled tasks</string>
