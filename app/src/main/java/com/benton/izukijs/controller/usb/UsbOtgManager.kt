@@ -188,8 +188,88 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
         UsbTouchPlanner.swipe(x1, y1, x2, y2, durationMs, toAxis)
     }
 
-    fun press(x: Double, y: Double, durationMs: Long, stillSelected: () -> Boolean): UsbOtgMotionResult =
-        runMotion(stillSelected) { toAxis -> UsbTouchPlanner.press(x, y, durationMs, toAxis) }
+    /**
+     * 长按：板端声明了计时上限（固件 1.2.0 起）且时长在上限内时，发一条带时长的 TAP，由板子计时；
+     * 否则（老固件、超出上限）按 DOWN / 保活 MOVE / UP 发送。
+     */
+    fun press(x: Double, y: Double, durationMs: Long, stillSelected: () -> Boolean): UsbOtgMotionResult {
+        val holdMax = session?.takeIf { it.valid }?.holdMaxMs
+        if (UsbOtgProtocol.useBoardHold(durationMs, holdMax)) return heldTap(x, y, durationMs, stillSelected)
+        return runMotion(stillSelected) { toAxis -> UsbTouchPlanner.press(x, y, durationMs, toAxis) }
+    }
+
+    /** 板端计时的长按：一条 `IZUKI-TAP … <时长>`，等它的 SENT / FAILED（最多 时长 + 700 ms）。 */
+    private fun heldTap(x: Double, y: Double, durationMs: Long, stillSelected: () -> Boolean): UsbOtgMotionResult {
+        if (Looper.myLooper() == Looper.getMainLooper()) return UsbOtgMotionResult.NOT_READY
+        if (!transfer.tryLock()) return UsbOtgMotionResult.BUSY
+        try {
+            val current = session ?: return UsbOtgMotionResult.NOT_READY
+            // 会话可能在加锁前换成了别的板子：以加锁后的会话为准。
+            if (!current.valid || !hasTouchInput() || !UsbOtgProtocol.useBoardHold(durationMs, current.holdMaxMs)) {
+                return UsbOtgMotionResult.NOT_READY
+            }
+            val display = portraitDisplay() ?: return UsbOtgMotionResult.NOT_READY
+            val metrics = displayMetrics(display)
+            val axisX = UsbOtgProtocol.axis(x, metrics.widthPixels) ?: return UsbOtgMotionResult.INVALID
+            val axisY = UsbOtgProtocol.axis(y, metrics.heightPixels) ?: return UsbOtgMotionResult.INVALID
+            val selected = { session === current && generation == current.generation && current.valid && stillSelected() }
+            if (Thread.currentThread().isInterrupted || !selected()) return UsbOtgMotionResult.NOT_READY
+            val nonce = nonce()
+            val reply = runCatching {
+                current.exchange(
+                    UsbOtgProtocol.tap(nonce, axisX, axisY, durationMs.toInt()),
+                    UsbOtgProtocol.Reader(nonce),
+                    timeoutMs = durationMs + UsbOtgProtocol.REPLY_TIMEOUT_MS,
+                    valid = selected,
+                )
+            }.getOrNull()
+            return when (reply) {
+                UsbOtgProtocol.Reply.SENT -> if (session === current) UsbOtgMotionResult.SENT else UsbOtgMotionResult.FAILED
+                UsbOtgProtocol.Reply.FAILED -> {
+                    logBoardState(current, "长按失败")
+                    UsbOtgMotionResult.FAILED
+                }
+                else -> {
+                    if (cancelled(stillSelected)) {
+                        // 板子会按完剩下的时长（最多 3 秒）再自己抬起；迟到的回执按 nonce 被后续命令忽略。
+                        log { info("USB HID 长按：脚本已停止，板子按完剩余时长后自动抬起") }
+                    } else {
+                        invalidate(current, "USB HID：长按指令无回复，已断开，请重新连接")
+                    }
+                    UsbOtgMotionResult.FAILED
+                }
+            }
+        } finally {
+            transfer.unlock()
+        }
+    }
+
+    /** 等不到回执时，区分「脚本停止 / 开关关闭」和真的断线：前者不作废连接。 */
+    private fun cancelled(stillSelected: () -> Boolean): Boolean =
+        Thread.currentThread().isInterrupted || !stillSelected()
+
+    private fun invalidate(current: Session, message: String) {
+        current.valid = false
+        main.post {
+            if (session === current) {
+                log { error(message) }
+                reset(UsbOtgStatus.ERROR)
+            }
+        }
+    }
+
+    /**
+     * 读一次板端 STATUS 写进运行日志（固件 1.1.0 起）。调用方持有 [transfer] 锁；
+     * 读不到就跳过，不影响触摸结果。
+     */
+    private fun logBoardState(current: Session, reason: String) {
+        if (!current.valid || !UsbOtgProtocol.supportsStatus(current.firmwareVersion)) return
+        val nonce = nonce()
+        val reader = UsbOtgProtocol.Reader(nonce)
+        val reply = runCatching { current.exchange(UsbOtgProtocol.status(nonce), reader) { current.valid } }.getOrNull()
+        val state = reader.state.takeIf { reply == UsbOtgProtocol.Reply.STATE } ?: return
+        log { info("USB HID 板端状态（$reason）：${state.describe()}") }
+    }
 
     /**
      * 单触点手势：持有 [transfer] 锁按计划逐条发送，每条等回执后才发下一条。
@@ -225,14 +305,9 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                 }
             }.getOrDefault(UsbTouchOutcome.NO_REPLY)
             if (outcome == UsbTouchOutcome.NO_REPLY) {
-                current.valid = false
-                main.post {
-                    if (session === current) {
-                        log { error("USB HID：滑动 / 长按指令无回复，已断开，请重新连接") }
-                        reset(UsbOtgStatus.ERROR)
-                    }
-                }
+                invalidate(current, "USB HID：滑动 / 长按指令无回复，已断开，请重新连接")
             }
+            if (outcome == UsbTouchOutcome.FAILED) logBoardState(current, "滑动 / 长按失败")
             return when (outcome) {
                 UsbTouchOutcome.SENT -> if (session === current) UsbOtgMotionResult.SENT else UsbOtgMotionResult.FAILED
                 UsbTouchOutcome.REJECTED -> UsbOtgMotionResult.INVALID
@@ -252,7 +327,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                 is UsbTouchCommand.Move -> UsbOtgProtocol.move(nonce, command.point.x, command.point.y) to UsbOtgProtocol.Verb.MOVE
                 UsbTouchCommand.Up -> UsbOtgProtocol.up(nonce) to UsbOtgProtocol.Verb.UP
             }
-            return reply(session.exchange(bytes, UsbOtgProtocol.Reader(nonce, verb), selected))
+            return reply(session.exchange(bytes, UsbOtgProtocol.Reader(nonce, verb), valid = selected))
         }
 
         override fun release(): Boolean? {
@@ -307,15 +382,11 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                     session === current && stillSelected()
                 }
             }.getOrNull()
-            if (reply == null || reply == UsbOtgProtocol.Reply.READY) {
-                current.valid = false
-                main.post {
-                    if (session === current) {
-                        log { error("USB HID：点击指令无回复，已断开，请重新连接") }
-                        reset(UsbOtgStatus.ERROR)
-                    }
-                }
+            // 脚本停止导致的等不到回执不算断线；READY 说明板子被重置过，按断线处理。
+            if ((reply == null && !cancelled(stillSelected)) || reply == UsbOtgProtocol.Reply.READY) {
+                invalidate(current, "USB HID：点击指令无回复，已断开，请重新连接")
             }
+            if (reply == UsbOtgProtocol.Reply.FAILED) logBoardState(current, "点击失败")
             return session === current && reply == UsbOtgProtocol.Reply.SENT
         } finally {
             transfer.unlock()
@@ -415,7 +486,8 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
             // 没有 CAPS 行的旧固件只支持 TAP；滑动 / 长按会明确失败而不是用点击模拟。
             opening.caps = hello.caps ?: UsbOtgProtocol.Caps.LEGACY
             opening.firmwareVersion = hello.firmwareVersion
-            log { info(boardSummary(hello.firmwareVersion, opening.caps)) }
+            opening.holdMaxMs = hello.holdMaxMs
+            log { info(boardSummary(hello.firmwareVersion, opening.caps, hello.holdMaxMs)) }
             val inputDeadline = SystemClock.elapsedRealtime() + 500
             while (generation == attempt && !hasTouchInput() && SystemClock.elapsedRealtime() < inputDeadline) {
                 Thread.sleep(25)
@@ -425,6 +497,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
             if (!success && generation == attempt) {
                 log { error("USB HID：握手成功但手机没出现触摸设备，请重新插拔") }
             }
+            if (success) logBoardState(opening, "已连接")
             return opening.takeIf { success }
         } finally {
             if (!success) opening.close()
@@ -504,13 +577,22 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
         @Volatile var valid = true
         @Volatile var caps: UsbOtgProtocol.Caps = UsbOtgProtocol.Caps.LEGACY
         @Volatile var firmwareVersion: String? = null
+
+        /** 板端计时长按的上限（INFO 的 `hold=`）；老固件为 null。 */
+        @Volatile var holdMaxMs: Int? = null
         var dataClaimed = false
         var controlClaimed = false
 
-        fun exchange(bytes: ByteArray, reader: UsbOtgProtocol.Reader, valid: () -> Boolean): UsbOtgProtocol.Reply? {
+        /** [timeoutMs] 是写出后等回执的时间；板端计时长按要加上按住时长。 */
+        fun exchange(
+            bytes: ByteArray,
+            reader: UsbOtgProtocol.Reader,
+            timeoutMs: Long = UsbOtgProtocol.REPLY_TIMEOUT_MS,
+            valid: () -> Boolean,
+        ): UsbOtgProtocol.Reply? {
             if (!valid() || connection.bulkTransfer(port.output, bytes, bytes.size, 300) != bytes.size) return null
             val buffer = ByteArray(64)
-            val until = SystemClock.elapsedRealtime() + 700
+            val until = SystemClock.elapsedRealtime() + timeoutMs
             while (valid() && !Thread.currentThread().isInterrupted && SystemClock.elapsedRealtime() < until) {
                 val started = SystemClock.elapsedRealtime()
                 val count = connection.bulkTransfer(port.input, buffer, buffer.size, 80)
@@ -551,11 +633,14 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
         internal const val USB_OTG_PRODUCT_NAME = "Izuki USB OTG HID"
         private const val HELLO_ATTEMPTS = 3
 
-        /** 握手成功后的一行摘要，例如 `USB HID 板 v1.0.0，协议 v2（点击 / 滑动 / 长按）`。 */
-        internal fun boardSummary(firmwareVersion: String?, caps: UsbOtgProtocol.Caps): String {
+        /**
+         * 握手成功后的一行摘要，例如 `USB HID 板 v1.2.0，协议 v2（点击 / 滑动 / 长按，长按 ≤ 3000 ms 由板子计时）`。
+         */
+        internal fun boardSummary(firmwareVersion: String?, caps: UsbOtgProtocol.Caps, holdMaxMs: Int? = null): String {
             val board = if (firmwareVersion != null) "USB HID 板 v$firmwareVersion" else "USB HID 板（版本未知，旧固件）"
             val abilities = if (caps.supportsContact) "点击 / 滑动 / 长按" else "仅点击"
-            return "$board，协议 v${caps.version}（$abilities）"
+            val hold = if (holdMaxMs != null) "，长按 ≤ $holdMaxMs ms 由板子计时" else ""
+            return "$board，协议 v${caps.version}（$abilities$hold）"
         }
         private const val HELLO_RETRY_DELAY_MS = 150L
 

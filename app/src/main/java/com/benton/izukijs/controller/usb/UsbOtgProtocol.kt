@@ -8,6 +8,9 @@ import kotlin.math.roundToInt
  * v1 只有 `IZUKI-TAP`；v2 在 HELLO 回执的 `IZUKI-READY` 之前多发一行 `IZUKI-CAPS`，
  * 声明 `DOWN` / `MOVE` / `UP`。v1 App 会忽略这行未知回执，因此新固件对旧 App 兼容；
  * 新 App 收不到 CAPS 时按 v1 处理，只用 TAP。
+ *
+ * 固件 1.1.0 起有只读的 `IZUKI-STATUS`；1.2.0 起 INFO 行带 `hold=<上限>`，`IZUKI-TAP` 可多带
+ * 一个按住时长，由板子计时。两者都不在 CAPS 里声明：CAPS 行已接近板端 64 字节发送缓冲。
  */
 internal object UsbOtgProtocol {
     const val AXIS_MAX = 32767
@@ -36,6 +39,31 @@ internal object UsbOtgProtocol {
 
     fun tap(nonce: String, x: Int, y: Int): ByteArray = command(Verb.TAP, nonce, x, y)
 
+    /** 板端计时的长按：按住 [holdMs] 后抬起，范围 [HOLD_MIN_MS]..[HOLD_LIMIT_MS]（板端上限另由 INFO 给出）。 */
+    fun tap(nonce: String, x: Int, y: Int, holdMs: Int): ByteArray {
+        require(holdMs in HOLD_MIN_MS..HOLD_LIMIT_MS) { "hold" }
+        val frame = command(Verb.TAP, nonce, x, y).decodeToString().trimEnd('\n')
+        return "$frame ${hex4(holdMs)}\n".toByteArray(Charsets.US_ASCII)
+    }
+
+    fun status(nonce: String): ByteArray {
+        require(nonce.length == 16 && nonce.all { it in '0'..'9' || it in 'a'..'f' }) { "nonce" }
+        return "IZUKI-STATUS $nonce\n".toByteArray(Charsets.US_ASCII)
+    }
+
+    /** 板端计时长按的最短时长，与普通 TAP 的 20 ms 相同。 */
+    const val HOLD_MIN_MS = 20
+
+    /** 4 位十六进制能表达的上限；实际可用上限以板端 INFO 的 `hold=` 为准（1.2.0 为 3000）。 */
+    const val HOLD_LIMIT_MS = 0xffff
+
+    /** 等板端计时长按回执的额外时间，与其他命令的等待时间相同。 */
+    const val REPLY_TIMEOUT_MS = 700L
+
+    /** 该长按是否交给板端计时：板端声明了上限，且时长在 [HOLD_MIN_MS]..上限之内。 */
+    fun useBoardHold(durationMs: Long, holdMaxMs: Int?): Boolean =
+        holdMaxMs != null && durationMs in HOLD_MIN_MS.toLong()..holdMaxMs.toLong()
+
     fun down(nonce: String, x: Int, y: Int): ByteArray = command(Verb.DOWN, nonce, x, y)
 
     fun move(nonce: String, x: Int, y: Int): ByteArray = command(Verb.MOVE, nonce, x, y)
@@ -55,6 +83,51 @@ internal object UsbOtgProtocol {
     }
 
     private fun hex4(value: Int) = value.toString(16).padStart(4, '0')
+
+    /**
+     * 解析 INFO 行的 `hold=<4 位十六进制>`：板端计时长按的上限毫秒数。
+     * 没有这个键（1.2.0 之前的固件）或格式不对返回 null，App 照旧用 DOWN / MOVE / UP。
+     */
+    fun parseHoldMax(line: String, nonce: String): Int? {
+        val parts = line.split(' ')
+        if (parts.size < 3 || parts[0] != "IZUKI-INFO" || parts[1] != nonce) return null
+        val text = parts.drop(2).firstOrNull { it.startsWith("hold=") }?.removePrefix("hold=") ?: return null
+        if (text.length != 4 || !text.all { it in '0'..'9' || it in 'a'..'f' }) return null
+        return text.toInt(16).takeIf { it >= HOLD_MIN_MS }
+    }
+
+    /** 板端 STATUS 回报的阶段与计数，见 `izuki_otg_core.h` 的 `IZUKI-STATE`。 */
+    data class BoardState(val phase: Int, val reports: Long, val failed: Int, val watchdog: Int, val dropped: Int) {
+        /** 写进运行日志的一行。 */
+        fun describe(): String =
+            "阶段 $phase（${PHASE_NAMES.getOrElse(phase) { "未知" }}），已送达报告 $reports，" +
+                "失败 $failed，看门狗抬起 $watchdog，丢弃输入 $dropped"
+
+        private companion object {
+            val PHASE_NAMES = listOf(
+                "空闲", "点击按下中", "点击按住", "点击抬起中", "按下中", "按住", "移动中", "抬起中", "待释放", "释放中",
+            )
+        }
+    }
+
+    /** 解析 `IZUKI-STATE <nonce> <p> <r8> <f4> <w4> <d4>`；字段数、宽度或十六进制不对返回 null。 */
+    fun parseState(line: String, nonce: String): BoardState? {
+        val parts = line.split(' ')
+        if (parts.size < 7 || parts[0] != "IZUKI-STATE" || parts[1] != nonce) return null
+        val widths = listOf(1, 8, 4, 4, 4)
+        val values = parts.subList(2, 7).zip(widths).map { (text, width) ->
+            if (text.length != width || !text.all { it in '0'..'9' || it in 'a'..'f' }) return null
+            text.toLong(16)
+        }
+        return BoardState(values[0].toInt(), values[1], values[2].toInt(), values[3].toInt(), values[4].toInt())
+    }
+
+    /** STATUS 从固件 1.1.0 起才有；更老的固件不回复，发了只会白等。 */
+    fun supportsStatus(firmwareVersion: String?): Boolean {
+        val parts = firmwareVersion?.split('.')?.map { it.toIntOrNull() ?: return false } ?: return false
+        if (parts.size < 2) return false
+        return parts[0] > 1 || (parts[0] == 1 && parts[1] >= 1)
+    }
 
     fun axis(pixel: Double, size: Int): Int? {
         if (size < 2 || !pixel.isFinite() || pixel < 0.0 || pixel >= size) return null
@@ -87,7 +160,7 @@ internal object UsbOtgProtocol {
         return version.takeIf { it.length in 1..20 && it.all { c -> c.isLetterOrDigit() || c in ".-+" } }
     }
 
-    enum class Reply { READY, SENT, FAILED }
+    enum class Reply { READY, SENT, FAILED, STATE }
 
     /**
      * 按字节拼行并只接受本次 [nonce] 的回执；[verb] 决定匹配 `IZUKI-<verb>-SENT/FAILED`。
@@ -104,6 +177,14 @@ internal object UsbOtgProtocol {
         var firmwareVersion: String? = null
             private set
 
+        /** INFO 行的 `hold=`：板端计时长按的上限；1.2.0 之前的固件为 null。 */
+        var holdMaxMs: Int? = null
+            private set
+
+        /** 本次 [nonce] 的 STATUS 回报（[Reply.STATE]）。 */
+        var state: BoardState? = null
+            private set
+
         fun offer(value: Int): Reply? {
             if (value != '\n'.code) {
                 if (line.length < MAX_LINE && value in 32..126) line.append(value.toChar()) else overflow = true
@@ -114,10 +195,19 @@ internal object UsbOtgProtocol {
                 "IZUKI-READY $nonce" -> Reply.READY
                 "IZUKI-${verb.wire}-SENT $nonce" -> Reply.SENT
                 "IZUKI-${verb.wire}-FAILED $nonce" -> Reply.FAILED
-                else -> {
-                    if (text.startsWith("IZUKI-CAPS ")) parseCaps(text, nonce)?.let { caps = it }
-                    if (text.startsWith("IZUKI-INFO ")) parseFirmwareVersion(text, nonce)?.let { firmwareVersion = it }
-                    null
+                else -> when {
+                    text.startsWith("IZUKI-STATE ") -> parseState(text, nonce)?.let {
+                        state = it
+                        Reply.STATE
+                    }
+                    else -> {
+                        if (text.startsWith("IZUKI-CAPS ")) parseCaps(text, nonce)?.let { caps = it }
+                        if (text.startsWith("IZUKI-INFO ")) {
+                            parseFirmwareVersion(text, nonce)?.let { firmwareVersion = it }
+                            parseHoldMax(text, nonce)?.let { holdMaxMs = it }
+                        }
+                        null
+                    }
                 }
             }
             line.setLength(0)
