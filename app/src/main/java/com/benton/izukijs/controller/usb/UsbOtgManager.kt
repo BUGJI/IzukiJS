@@ -77,7 +77,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
     private val permissionAction = "${context.packageName}.USB_OTG_PERMISSION"
     private val permissionTimeout = Runnable {
         if (_status.value == UsbOtgStatus.PERMISSION_PENDING) {
-            log { warn("USB OTG：等待 USB 授权超时，请重新点击连接") }
+            log { warn("USB HID：等待 USB 授权超时，请重新点击连接") }
             reset(UsbOtgStatus.PERMISSION_REQUIRED)
         }
     }
@@ -88,7 +88,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                 val device = deviceFrom(intent) ?: return
                 when (intent.action) {
                     UsbManager.ACTION_USB_DEVICE_DETACHED -> if (selected == device) {
-                        log { warn("USB OTG：板子已拔出") }
+                        log { warn("USB HID：板子已拔出") }
                         reset()
                     } else {
                         refreshIdle()
@@ -110,10 +110,10 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                 if (deviceFrom(intent) != device) return
                 cancelPermission()
                 if (usb?.hasPermission(device) == true && ports().singleOrNull()?.device == device) {
-                    log { info("USB OTG：已获得 USB 权限，正在握手…") }
+                    log { info("USB HID：已获得 USB 权限，正在握手…") }
                     open(device, generation)
                 } else {
-                    log { warn("USB OTG：USB 权限被拒绝") }
+                    log { warn("USB HID：USB 权限被拒绝") }
                     reset()
                 }
             }
@@ -133,9 +133,9 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
             val port = available.singleOrNull() ?: run {
                 log {
                     if (available.isEmpty()) {
-                        warn("USB OTG：没有找到板子，请检查数据线和 OTG 转接头")
+                        warn("USB HID：没有找到板子，请检查数据线和 OTG 转接头")
                     } else {
-                        warn("USB OTG：插了 ${available.size} 块板子，只能连接一块")
+                        warn("USB HID：插了 ${available.size} 块板子，只能连接一块")
                     }
                 }
                 refreshIdle()
@@ -144,10 +144,10 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
             selected = port.device
             val attempt = ++generation
             if (usb?.hasPermission(port.device) == true) {
-                log { info("USB OTG：找到板子，正在握手…") }
+                log { info("USB HID：找到板子，正在握手…") }
                 open(port.device, attempt)
             } else {
-                log { info("USB OTG：找到板子，申请 USB 权限…") }
+                log { info("USB HID：找到板子，申请 USB 权限…") }
                 val intent = Intent(permissionAction).setPackage(context.packageName).putExtra(EXTRA_GENERATION, attempt)
                 val flags = PendingIntent.FLAG_ONE_SHOT or
                     (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
@@ -158,7 +158,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                     usb?.requestPermission(port.device, request)
                     main.postDelayed(permissionTimeout, 45_000L)
                 }.onFailure {
-                    log { error("USB OTG：申请 USB 权限失败：${it.javaClass.simpleName}") }
+                    log { error("USB HID：申请 USB 权限失败：${it.javaClass.simpleName}") }
                     reset(UsbOtgStatus.ERROR)
                 }
             }
@@ -167,7 +167,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
 
     fun disconnect() {
         main.post {
-            if (session != null) log { info("USB OTG 已断开") }
+            if (session != null) log { info("USB HID 已断开") }
             reset()
         }
     }
@@ -228,7 +228,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                 current.valid = false
                 main.post {
                     if (session === current) {
-                        log { error("USB OTG：滑动 / 长按指令无回复，已断开，请重新连接") }
+                        log { error("USB HID：滑动 / 长按指令无回复，已断开，请重新连接") }
                         reset(UsbOtgStatus.ERROR)
                     }
                 }
@@ -311,7 +311,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                 current.valid = false
                 main.post {
                     if (session === current) {
-                        log { error("USB OTG：点击指令无回复，已断开，请重新连接") }
+                        log { error("USB HID：点击指令无回复，已断开，请重新连接") }
                         reset(UsbOtgStatus.ERROR)
                     }
                 }
@@ -328,7 +328,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
             val candidate = transfer.withLock {
                 runCatching { openSession(device, attempt) }.onFailure {
                     Log.w("IzukiUsbOtg", "openSession exception: ${it.javaClass.simpleName}")
-                    if (generation == attempt) log { error("USB OTG：连接出错：${it.javaClass.simpleName}，请重新插拔") }
+                    if (generation == attempt) log { error("USB HID：连接出错：${it.javaClass.simpleName}，请重新插拔") }
                 }.getOrNull()
             }
             main.post {
@@ -344,9 +344,9 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                     log {
                         info(
                             if (screen != null) {
-                                "USB OTG 已就绪，屏幕 ${screen.widthPixels}x${screen.heightPixels}"
+                                "USB HID 已就绪，屏幕 ${screen.widthPixels}x${screen.heightPixels}"
                             } else {
-                                "USB OTG 已就绪（当前不是竖屏，点击需回到竖屏主屏）"
+                                "USB HID 已就绪（当前不是竖屏，点击需回到竖屏主屏）"
                             },
                         )
                     }
@@ -358,11 +358,11 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
     private fun openSession(device: UsbDevice, attempt: Long): Session? {
         if (generation != attempt) return null
         val port = findPort(device) ?: run {
-            log { error("USB OTG：板子的串口接口不完整，可能不是 Izuki OTG 固件") }
+            log { error("USB HID：板子的串口接口不完整，可能不是 Izuki OTG 固件") }
             return null
         }
         val connection = usb?.openDevice(device) ?: run {
-            log { error("USB OTG：无法打开 USB 设备，请重新插拔") }
+            log { error("USB HID：无法打开 USB 设备，请重新插拔") }
             return null
         }
         val opening = Session(connection, port, attempt)
@@ -372,21 +372,21 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
             val controlClaimed = connection.claimInterface(port.control, true)
             Log.i("IzukiUsbOtg", "claim control (force=true): $controlClaimed")
             if (!controlClaimed) {
-                log { error("USB OTG：无法接管串口（可能被其他应用占用），请重新插拔") }
+                log { error("USB HID：无法接管串口（可能被其他应用占用），请重新插拔") }
                 return null
             }
             opening.controlClaimed = true
             val dataClaimed = connection.claimInterface(port.data, true)
             Log.i("IzukiUsbOtg", "claim data (force=true): $dataClaimed")
             if (!dataClaimed) {
-                log { error("USB OTG：无法接管串口（可能被其他应用占用），请重新插拔") }
+                log { error("USB HID：无法接管串口（可能被其他应用占用），请重新插拔") }
                 return null
             }
             opening.dataClaimed = true
             val controlResult = connection.controlTransfer(0x21, 0x22, 3, port.control.id, null, 0, 300)
             Log.i("IzukiUsbOtg", "set control lines: $controlResult")
             if (controlResult != 0) {
-                log { error("USB OTG：设置串口失败，请重新插拔") }
+                log { error("USB HID：设置串口失败，请重新插拔") }
                 return null
             }
             // 板端在 DTR 拉起时会清空缓冲、忙于释放上一次触点时不回执：HELLO 失败重试几次。
@@ -402,13 +402,13 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
                     break
                 }
                 if (round < HELLO_ATTEMPTS && generation == attempt) {
-                    log { warn("USB OTG：握手无回复，重试（${round + 1}/$HELLO_ATTEMPTS）") }
+                    log { warn("USB HID：握手无回复，重试（${round + 1}/$HELLO_ATTEMPTS）") }
                     Thread.sleep(HELLO_RETRY_DELAY_MS)
                 }
             }
             if (hello == null) {
                 if (generation == attempt) {
-                    log { error("USB OTG：板子不回应握手，可能固件不对或仍在下载模式，请重新插拔") }
+                    log { error("USB HID：板子不回应握手，可能固件不对或仍在下载模式，请重新插拔") }
                 }
                 return null
             }
@@ -423,7 +423,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
             success = generation == attempt && hasTouchInput()
             Log.i("IzukiUsbOtg", "touch input ready: $success")
             if (!success && generation == attempt) {
-                log { error("USB OTG：握手成功但手机没出现触摸设备，请重新插拔") }
+                log { error("USB HID：握手成功但手机没出现触摸设备，请重新插拔") }
             }
             return opening.takeIf { success }
         } finally {
@@ -447,7 +447,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
         if (session != null && !hasTouchInput()) {
             // 拔线时触摸设备移除可能先于 USB 拔出广播到达：板子已不在 USB 上就按「拔出」记。
             val unplugged = selected?.let { device -> ports().none { it.device == device } } == true
-            log { warn(if (unplugged) "USB OTG：板子已拔出" else "USB OTG：手机上的触摸设备消失，已断开") }
+            log { warn(if (unplugged) "USB HID：板子已拔出" else "USB HID：手机上的触摸设备消失，已断开") }
             reset()
         } else {
             refreshIdle()
@@ -545,9 +545,9 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
         internal const val USB_OTG_PID = 0x4003
         private const val HELLO_ATTEMPTS = 3
 
-        /** 握手成功后的一行摘要，例如 `USB OTG 板 v1.0.0，协议 v2（点击 / 滑动 / 长按）`。 */
+        /** 握手成功后的一行摘要，例如 `USB HID 板 v1.0.0，协议 v2（点击 / 滑动 / 长按）`。 */
         internal fun boardSummary(firmwareVersion: String?, caps: UsbOtgProtocol.Caps): String {
-            val board = if (firmwareVersion != null) "USB OTG 板 v$firmwareVersion" else "USB OTG 板（版本未知，旧固件）"
+            val board = if (firmwareVersion != null) "USB HID 板 v$firmwareVersion" else "USB HID 板（版本未知，旧固件）"
             val abilities = if (caps.supportsContact) "点击 / 滑动 / 长按" else "仅点击"
             return "$board，协议 v${caps.version}（$abilities）"
         }
@@ -561,7 +561,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
 
         private fun findPort(device: UsbDevice): Port? {
             if (device.vendorId != USB_OTG_VID || device.productId != USB_OTG_PID ||
-                device.productName != "Izuki USB OTG HID"
+                device.productName != "Izuki USB HID HID"
             ) return null
             val interfaces = (0 until device.interfaceCount).map(device::getInterface)
             if (interfaces.count { it.interfaceClass == UsbConstants.USB_CLASS_HID } != 1) return null

@@ -81,8 +81,8 @@ class UsbOtgProtocolTest {
     @Test
     fun boardSummaryNamesVersionAndAbilities() {
         val v2 = UsbOtgProtocol.Caps(2, setOf(UsbOtgProtocol.Verb.TAP, UsbOtgProtocol.Verb.DOWN, UsbOtgProtocol.Verb.MOVE, UsbOtgProtocol.Verb.UP))
-        assertEquals("USB OTG 板 v1.0.0，协议 v2（点击 / 滑动 / 长按）", UsbOtgManager.boardSummary("1.0.0", v2))
-        assertEquals("USB OTG 板（版本未知，旧固件），协议 v1（仅点击）", UsbOtgManager.boardSummary(null, UsbOtgProtocol.Caps.LEGACY))
+        assertEquals("USB HID 板 v1.0.0，协议 v2（点击 / 滑动 / 长按）", UsbOtgManager.boardSummary("1.0.0", v2))
+        assertEquals("USB HID 板（版本未知，旧固件），协议 v1（仅点击）", UsbOtgManager.boardSummary(null, UsbOtgProtocol.Caps.LEGACY))
     }
 
     @Test

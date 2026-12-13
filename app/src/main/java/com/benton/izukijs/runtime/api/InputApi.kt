@@ -120,7 +120,7 @@ class InputApi(
                 usbOtg?.tap(x, y, stillSelected) == true
             }
         } else false
-        logBus.debug(if (ok) "USB OTG 点击：板端已发送" else "USB OTG 点击：未确认发送，不回退其他后端")
+        logBus.debug(if (ok) "USB HID 点击：板端已发送" else "USB HID 点击：未确认发送，不回退其他后端")
         return ok
     }
 
@@ -146,14 +146,14 @@ class InputApi(
             }
         }
         when (result) {
-            UsbOtgMotionResult.SENT -> logBus.debug("USB OTG $label：板端已发送")
+            UsbOtgMotionResult.SENT -> logBus.debug("USB HID $label：板端已发送")
             UsbOtgMotionResult.UNSUPPORTED_FIRMWARE ->
-                logBus.warn("USB OTG $label：板端固件只支持点击（缺少协议 v2 的 DOWN/MOVE/UP），请更新固件；不回退其他后端")
+                logBus.warn("USB HID $label：板端固件只支持点击（缺少协议 v2 的 DOWN/MOVE/UP），请更新固件；不回退其他后端")
             UsbOtgMotionResult.INVALID ->
-                logBus.warn("USB OTG $label：坐标越界或时长无效（0~60000 ms），未发送")
-            UsbOtgMotionResult.BUSY -> logBus.debug("USB OTG $label：另一条 USB 指令执行中，未发送")
-            UsbOtgMotionResult.NOT_READY -> logBus.debug("USB OTG $label：USB 未就绪或非默认竖屏主屏，不回退其他后端")
-            UsbOtgMotionResult.FAILED -> logBus.debug("USB OTG $label：未确认完成或已被停止，已尝试抬起，不回退其他后端")
+                logBus.warn("USB HID $label：坐标越界或时长无效（0~60000 ms），未发送")
+            UsbOtgMotionResult.BUSY -> logBus.debug("USB HID $label：另一条 USB 指令执行中，未发送")
+            UsbOtgMotionResult.NOT_READY -> logBus.debug("USB HID $label：USB 未就绪或非默认竖屏主屏，不回退其他后端")
+            UsbOtgMotionResult.FAILED -> logBus.debug("USB HID $label：未确认完成或已被停止，已尝试抬起，不回退其他后端")
         }
         return result == UsbOtgMotionResult.SENT
     }
