@@ -543,6 +543,12 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
         private const val EXTRA_GENERATION = "com.benton.izukijs.usb.OTG_GENERATION"
         internal const val USB_OTG_VID = 0x303a
         internal const val USB_OTG_PID = 0x4003
+
+        /**
+         * 板子 USB 描述里的产品名，用来认板子。必须与固件 `firmware/usb_otg_hid/usb_otg_hid.ino`
+         * 的 `USB.productName(...)` 逐字一致；界面改名（USB HID）不能改它，改了就识别不出板子。
+         */
+        internal const val USB_OTG_PRODUCT_NAME = "Izuki USB OTG HID"
         private const val HELLO_ATTEMPTS = 3
 
         /** 握手成功后的一行摘要，例如 `USB HID 板 v1.0.0，协议 v2（点击 / 滑动 / 长按）`。 */
@@ -561,7 +567,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
 
         private fun findPort(device: UsbDevice): Port? {
             if (device.vendorId != USB_OTG_VID || device.productId != USB_OTG_PID ||
-                device.productName != "Izuki USB HID HID"
+                device.productName != USB_OTG_PRODUCT_NAME
             ) return null
             val interfaces = (0 until device.interfaceCount).map(device::getInterface)
             if (interfaces.count { it.interfaceClass == UsbConstants.USB_CLASS_HID } != 1) return null

@@ -79,6 +79,14 @@ class UsbOtgProtocolTest {
     }
 
     @Test
+    fun boardIsMatchedByTheFirmwareProductName() {
+        // 与 firmware/usb_otg_hid/usb_otg_hid.ino 的 USB.productName 一致；界面叫 USB HID，但这里不能跟着改。
+        assertEquals("Izuki USB OTG HID", UsbOtgManager.USB_OTG_PRODUCT_NAME)
+        assertEquals(0x303a, UsbOtgManager.USB_OTG_VID)
+        assertEquals(0x4003, UsbOtgManager.USB_OTG_PID)
+    }
+
+    @Test
     fun boardSummaryNamesVersionAndAbilities() {
         val v2 = UsbOtgProtocol.Caps(2, setOf(UsbOtgProtocol.Verb.TAP, UsbOtgProtocol.Verb.DOWN, UsbOtgProtocol.Verb.MOVE, UsbOtgProtocol.Verb.UP))
         assertEquals("USB HID 板 v1.0.0，协议 v2（点击 / 滑动 / 长按）", UsbOtgManager.boardSummary("1.0.0", v2))
