@@ -115,6 +115,8 @@ internal fun PermissionCard(
     status: String,
     ready: Boolean,
     onShowInfo: () -> Unit,
+    /** 标题后的小号灰字，例如已连接硬件的版本号 `v1.0.0`；为 null 时不显示。 */
+    titleSuffix: String? = null,
     action: @Composable () -> Unit,
 ) {
     val extra = LocalIzukiExtraColors.current
@@ -128,6 +130,15 @@ internal fun PermissionCard(
                 )
                 Spacer(Modifier.size(8.dp))
                 Text(info.title, style = MaterialTheme.typography.titleMedium)
+                if (titleSuffix != null) {
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        titleSuffix,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 Text(
                     status,
