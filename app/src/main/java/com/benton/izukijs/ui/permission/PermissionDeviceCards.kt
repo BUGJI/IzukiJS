@@ -119,6 +119,7 @@ internal fun UsbOtgPermissionCard(state: PermissionUiState, actions: PermissionA
         status = stringResource(if (ready) R.string.common_ready else R.string.common_not_ready),
         ready = ready,
         onShowInfo = { actions.showInfo(info) },
+        titleSuffix = state.usbOtgFirmware?.takeIf { ready }?.let { "v$it" },
         action = {
             UsbOtgConnectionStatus(status)
             Spacer(Modifier.height(8.dp))

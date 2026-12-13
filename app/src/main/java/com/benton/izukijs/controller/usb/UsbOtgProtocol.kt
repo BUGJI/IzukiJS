@@ -76,17 +76,32 @@ internal object UsbOtgProtocol {
         return Caps(version, verbs + Verb.TAP)
     }
 
+    /**
+     * 解析 `IZUKI-INFO <nonce> fw=<版本> ...`，返回固件版本（如 `1.0.0`）。
+     * 只接受短的数字 / 字母 / 点号版本串，其他键忽略；格式不对返回 null。
+     */
+    fun parseFirmwareVersion(line: String, nonce: String): String? {
+        val parts = line.split(' ')
+        if (parts.size < 3 || parts[0] != "IZUKI-INFO" || parts[1] != nonce) return null
+        val version = parts.drop(2).firstOrNull { it.startsWith("fw=") }?.removePrefix("fw=") ?: return null
+        return version.takeIf { it.length in 1..20 && it.all { c -> c.isLetterOrDigit() || c in ".-+" } }
+    }
+
     enum class Reply { READY, SENT, FAILED }
 
     /**
      * 按字节拼行并只接受本次 [nonce] 的回执；[verb] 决定匹配 `IZUKI-<verb>-SENT/FAILED`。
-     * HELLO 期间出现的 CAPS 行记入 [caps]，本身不作为回执返回。
+     * HELLO 期间出现的 CAPS / INFO 行记入 [caps] / [firmwareVersion]，本身不作为回执返回。
      */
     class Reader(private val nonce: String, private val verb: Verb = Verb.TAP) {
         private val line = StringBuilder()
         private var overflow = false
 
         var caps: Caps? = null
+            private set
+
+        /** 板端上报的固件版本；1.0.0 之前的固件不发 INFO 行，为 null。 */
+        var firmwareVersion: String? = null
             private set
 
         fun offer(value: Int): Reply? {
@@ -101,6 +116,7 @@ internal object UsbOtgProtocol {
                 "IZUKI-${verb.wire}-FAILED $nonce" -> Reply.FAILED
                 else -> {
                     if (text.startsWith("IZUKI-CAPS ")) parseCaps(text, nonce)?.let { caps = it }
+                    if (text.startsWith("IZUKI-INFO ")) parseFirmwareVersion(text, nonce)?.let { firmwareVersion = it }
                     null
                 }
             }

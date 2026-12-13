@@ -55,6 +55,37 @@ class UsbOtgProtocolTest {
     }
 
     @Test
+    fun readsFirmwareVersionFromInfoLine() {
+        // 与 firmware/usb_otg_hid/izuki_otg_core.h 的 HELLO 回复顺序一致：CAPS、INFO、READY。
+        val reader = UsbOtgProtocol.Reader(nonce)
+        val replies = ("IZUKI-CAPS $nonce v2 TAP DOWN MOVE UP BOOTLOADER\n" +
+            "IZUKI-INFO $nonce fw=1.0.0\n" + "IZUKI-READY $nonce\n").mapNotNull { reader.offer(it.code) }
+        assertEquals(listOf(UsbOtgProtocol.Reply.READY), replies)
+        assertEquals("1.0.0", reader.firmwareVersion)
+
+        // 旧固件没有 INFO 行。
+        val legacy = UsbOtgProtocol.Reader(nonce)
+        "IZUKI-CAPS $nonce v2 TAP DOWN MOVE UP\nIZUKI-READY $nonce\n".forEach { legacy.offer(it.code) }
+        assertNull(legacy.firmwareVersion)
+    }
+
+    @Test
+    fun ignoresForeignOrMalformedInfoLines() {
+        assertNull(UsbOtgProtocol.parseFirmwareVersion("IZUKI-INFO 0000000000000000 fw=1.0.0", nonce))
+        assertNull(UsbOtgProtocol.parseFirmwareVersion("IZUKI-INFO $nonce build=abc", nonce))
+        assertNull(UsbOtgProtocol.parseFirmwareVersion("IZUKI-INFO $nonce fw=", nonce))
+        assertNull(UsbOtgProtocol.parseFirmwareVersion("IZUKI-INFO $nonce fw=1.0<script>", nonce))
+        assertEquals("1.2.3", UsbOtgProtocol.parseFirmwareVersion("IZUKI-INFO $nonce fw=1.2.3 extra=1", nonce))
+    }
+
+    @Test
+    fun boardSummaryNamesVersionAndAbilities() {
+        val v2 = UsbOtgProtocol.Caps(2, setOf(UsbOtgProtocol.Verb.TAP, UsbOtgProtocol.Verb.DOWN, UsbOtgProtocol.Verb.MOVE, UsbOtgProtocol.Verb.UP))
+        assertEquals("USB OTG 板 v1.0.0，协议 v2（点击 / 滑动 / 长按）", UsbOtgManager.boardSummary("1.0.0", v2))
+        assertEquals("USB OTG 板（版本未知，旧固件），协议 v1（仅点击）", UsbOtgManager.boardSummary(null, UsbOtgProtocol.Caps.LEGACY))
+    }
+
+    @Test
     fun distinguishesReadyFromTouchAndFailure() {
         val reader = UsbOtgProtocol.Reader(nonce)
         val replies = "IZUKI-READY $nonce\nIZUKI-TAP-FAILED $nonce\n"

@@ -70,7 +70,7 @@ class ControlContainer(
 
     val hidManager = HidManager(application, controllerManager, core.logBus, core.appScope)
 
-    val usbOtg = UsbOtgManager(application)
+    val usbOtg = UsbOtgManager(application, core.logBus)
 
     val adbManager = AdbManager(application, controllerManager, core.logBus, core.appScope)
 }
