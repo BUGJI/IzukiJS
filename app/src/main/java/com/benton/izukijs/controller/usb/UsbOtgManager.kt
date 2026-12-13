@@ -445,7 +445,9 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
 
     private fun refreshInput() {
         if (session != null && !hasTouchInput()) {
-            log { warn("USB OTG：手机上的触摸设备消失，已断开") }
+            // 拔线时触摸设备移除可能先于 USB 拔出广播到达：板子已不在 USB 上就按「拔出」记。
+            val unplugged = selected?.let { device -> ports().none { it.device == device } } == true
+            log { warn(if (unplugged) "USB OTG：板子已拔出" else "USB OTG：手机上的触摸设备消失，已断开") }
             reset()
         } else {
             refreshIdle()
