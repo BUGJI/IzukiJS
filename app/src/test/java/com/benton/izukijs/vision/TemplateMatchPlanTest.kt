@@ -22,6 +22,7 @@ class TemplateMatchPlanTest {
         assertEquals(TemplatePreprocess.RAW, TemplatePreprocess.parse(null))
         assertEquals(TemplatePreprocess.RAW, TemplatePreprocess.parse(""))
         assertEquals(TemplatePreprocess.BINARY, TemplatePreprocess.parse(" Binary "))
+        assertEquals(TemplatePreprocess.COLOR, TemplatePreprocess.parse("COLOR"))
         assertNull(TemplatePreprocess.parse("inrange"))
     }
 
@@ -109,6 +110,26 @@ class TemplateMatchPlanTest {
         assertEquals(
             TemplateMatchPlan.variantKey(1.0, gray),
             TemplateMatchPlan.variantKey(1.0, gray.copy(coarse = true)),
+        )
+    }
+
+    @Test
+    fun variantKeyIncludesColorAndTolerance() {
+        val red = TemplateMatchOptions(preprocess = TemplatePreprocess.COLOR, color = 0xFF0000, colorTolerance = 40)
+        assertNotEquals(
+            TemplateMatchPlan.variantKey(1.0, red),
+            TemplateMatchPlan.variantKey(1.0, red.copy(color = 0x00FF00)),
+        )
+        assertNotEquals(
+            TemplateMatchPlan.variantKey(1.0, red),
+            TemplateMatchPlan.variantKey(1.0, red.copy(colorTolerance = 20)),
+        )
+        assertEquals("color:FF0000:40", TemplateMatchPlan.preprocessKey(red))
+        // 非颜色预处理不受 color 字段影响，避免无关字段打散缓存。
+        val gray = TemplateMatchOptions(preprocess = TemplatePreprocess.GRAY)
+        assertEquals(
+            TemplateMatchPlan.variantKey(1.0, gray),
+            TemplateMatchPlan.variantKey(1.0, gray.copy(color = 0x123456, colorTolerance = 3)),
         )
     }
 }

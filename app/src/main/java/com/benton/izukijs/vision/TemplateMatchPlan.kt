@@ -11,6 +11,9 @@ enum class TemplatePreprocess(val key: String) {
     RAW("raw"),
     GRAY("gray"),
     BINARY("binary"),
+
+    /** 按目标颜色 ± 容差生成 0 / 255 掩码（类似 OpenCV inRange），适合固定配色的文字 / 数字。 */
+    COLOR("color"),
     ;
 
     companion object {
@@ -29,7 +32,8 @@ enum class ResizeInterpolation { NONE, AREA, CUBIC }
  *
  * - [baseWidth]：模板制作时的屏幕短边像素；> 0 时按当前短边 / baseWidth 缩放模板一次并缓存；
  * - [coarse]：先在 [TemplateMatchPlan.COARSE_SCALE] 缩小图上粗搜，再在候选附近按原尺寸复核；
- * - [coarseMargin]：粗搜得分允许低于阈值的幅度（缩小后细节损失会拉低得分）。
+ * - [coarseMargin]：粗搜得分允许低于阈值的幅度（缩小后细节损失会拉低得分）；
+ * - [color] / [colorTolerance]：仅 [TemplatePreprocess.COLOR] 使用，目标色 0xRRGGBB 与每通道容差。
  */
 data class TemplateMatchOptions(
     val preprocess: TemplatePreprocess = TemplatePreprocess.RAW,
@@ -37,6 +41,8 @@ data class TemplateMatchOptions(
     val baseWidth: Int = 0,
     val coarse: Boolean = false,
     val coarseMargin: Double = DEFAULT_COARSE_MARGIN,
+    val color: Int = 0,
+    val colorTolerance: Int = TemplateColorFilter.DEFAULT_TOLERANCE,
 ) {
     val isDefault: Boolean
         get() = preprocess == TemplatePreprocess.RAW && baseWidth <= 0 && !coarse
@@ -124,11 +130,18 @@ object TemplateMatchPlan {
         if (coarseScale <= 0.0) 4 else max(4, ceil(1.0 / coarseScale).toInt() + 2)
 
     /** 派生模板（缩放 + 预处理）的缓存变体键；不含路径，路径与文件 mtime 由缓存负责。 */
-    fun variantKey(scale: Double, options: TemplateMatchOptions): String {
-        val pre = when (options.preprocess) {
-            TemplatePreprocess.BINARY -> "binary:${options.binaryThreshold}"
-            else -> options.preprocess.key
-        }
-        return "s=${String.format(Locale.US, "%.4f", scale)}|p=$pre"
+    fun variantKey(scale: Double, options: TemplateMatchOptions): String =
+        "s=${String.format(Locale.US, "%.4f", scale)}|p=${preprocessKey(options)}"
+
+    /**
+     * 预处理本身的键：同键的两次预处理对同一输入结果完全相同。
+     * 模板变体缓存与 `images.matchBatch` 的区域预处理缓存共用，颜色过滤必须带上目标色与容差，
+     * 否则不同颜色的模板会互相串用。
+     */
+    fun preprocessKey(options: TemplateMatchOptions): String = when (options.preprocess) {
+        TemplatePreprocess.BINARY -> "binary:${options.binaryThreshold}"
+        TemplatePreprocess.COLOR ->
+            "color:${String.format(Locale.US, "%06X", options.color and 0xFFFFFF)}:${options.colorTolerance}"
+        else -> options.preprocess.key
     }
 }

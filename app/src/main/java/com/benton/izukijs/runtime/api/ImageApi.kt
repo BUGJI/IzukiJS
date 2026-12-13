@@ -220,7 +220,7 @@ class ImageApi(
     fun findImageInRaw(screenPath: String, templatePath: String, threshold: Double): String? =
         matchOps.findImageInRaw(screenPath, templatePath, threshold)
 
-    /** `images.findImage(..., options)` 的扩展入口；options 支持 preprocess / baseWidth / coarse。 */
+    /** `images.findImage(..., options)` 的扩展入口；options 支持 preprocess（含 color）/ baseWidth / coarse。 */
     @JavascriptInterface
     fun findImageExRaw(
         templatePath: String,
@@ -280,17 +280,10 @@ class ImageApi(
             PerfMetrics.count(if (fast.fresh) "image.fingerprint.fresh" else "image.fingerprint.cached")
             return fast.value?.apply { put("seq", fast.seq) }?.toString()
         }
-        // 回退：与 screenshotProvider 同源的常规截图（未注入帧入口时直接用 screenshotProvider）。
-        val frame = (
-            if (screenFrames === ScreenFrames.NONE) {
-                screenshot()?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
-            } else {
-                screenFrames.capture()
-            }
-            ) ?: run {
-                logBus.warn("区域指纹失败：无法获取屏幕截图")
-                return null
-            }
+        val frame = captureFrame() ?: run {
+            logBus.warn("区域指纹失败：无法获取屏幕截图")
+            return null
+        }
         val screen = frame.bitmap
         return try {
             fingerprintOn(screen, parsed)?.apply { put("seq", frame.seq) }?.toString()
@@ -301,6 +294,27 @@ class ImageApi(
             screen.recycle()
         }
     }
+
+    /**
+     * 带帧序号的一次截图：与 screenshotProvider 同源（经 OverlayCoordinator 隐藏悬浮层），
+     * 未注入帧入口时直接用 screenshotProvider，此时 seq 为 -1。调用方 recycle。
+     */
+    private fun captureFrame(): CapturedFrame? =
+        if (screenFrames === ScreenFrames.NONE) {
+            screenshot()?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
+        } else {
+            screenFrames.capture()
+        }
+
+    // ---- 批量找图 ----
+
+    /**
+     * `images.matchBatch(items, options)`：一次截图上匹配多张模板，返回 `{ok, seq, elapsedMs, width,
+     * height, results}` JSON；`options.path` 指定图片文件时不截图（seq 为 -1）。详见 [ImageMatchOps.matchBatchRaw]。
+     */
+    @JavascriptInterface
+    fun matchBatchRaw(itemsJson: String, optionsJson: String): String =
+        matchOps.matchBatchRaw(itemsJson, optionsJson, ::captureFrame)
 
     /** 当前截图来源的帧序号；来源不是持续录屏时返回 -1。见 `images.frameSeq()`。 */
     @JavascriptInterface

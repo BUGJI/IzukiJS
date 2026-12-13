@@ -9,6 +9,10 @@
 
 ### 新增
 
+- 找图扩展选项新增 `preprocess: "color"`：按目标色 `color` ± `colorTolerance`（默认 40，或用 `colorSim` 换算）
+  把模板与屏幕区域转成 0 / 255 掩码后再匹配（同 A01 序点 inRange）；模板变体缓存键包含目标色与容差。
+- 脚本新增 `images.matchBatch(items, options?)`：一次截图上匹配最多 64 张模板，返回 `seq`、每项 `matches`
+  与低于阈值也给出的 `best`；同区域同预处理只预处理一次，单项失败不影响其它项。可用 `options.path` 在图片文件上匹配。
 - 脚本新增 `device.fontScale()` 与 `device.densityDpi()`，便于脚本在启动时校验字体缩放和屏幕密度。
 - 脚本新增 `performance.now()`：基于 `SystemClock.elapsedRealtimeNanos` 的单调毫秒时钟，以脚本启动为 0，不受改系统时间或网络校时影响。
 - 新增 [docs/REMOTE_API.md](docs/REMOTE_API.md)：设备主动外连的远程控制协议契约，

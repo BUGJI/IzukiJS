@@ -131,7 +131,7 @@ object ScriptApiCatalog {
             need = "images",
             suggestions = listOf(
                 "recognize(", "recognizeAll(", "recognizeIn(", "recognizeAllIn(", "compare(",
-                "findImage(", "findAllImages(", "findColor(", "findAllColors(",
+                "findImage(", "findAllImages(", "matchBatch(", "findColor(", "findAllColors(",
                 "findColorRegions(", "findColorRegionsInRaw(", "findColorInRaw(",
                 "saveTemplate(", "fingerprint(", "hammingDistance(", "frameSeq(", "available(",
             ),

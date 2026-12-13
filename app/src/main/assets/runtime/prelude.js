@@ -168,6 +168,20 @@
         : images.findAllImagesExRaw(template, thr, __regionJson(region), max, JSON.stringify(options));
       try { return JSON.parse(raw); } catch (e) { return []; }
     };
+    // 一次截图匹配多张模板；结果顺序与 items 一致，单项失败只影响该项。
+    // 原生层缺失或返回无法解析时给出 {ok:false}，不抛异常。
+    images.matchBatch = function (items, options) {
+      if (typeof images.matchBatchRaw !== 'function') return { ok: false, reason: 'UNSUPPORTED' };
+      var list = items == null ? [] : (Array.isArray(items) ? items : [items]);
+      var raw;
+      try {
+        raw = images.matchBatchRaw(JSON.stringify(list), options == null ? '' : JSON.stringify(options));
+      } catch (e) {
+        return { ok: false, reason: 'NATIVE_ERROR', message: String(e) };
+      }
+      if (!raw) return { ok: false, reason: 'EMPTY_RESULT' };
+      try { return JSON.parse(raw); } catch (e) { return { ok: false, reason: 'PARSE_FAILED' }; }
+    };
     images.fingerprint = function (regions) {
       if (regions == null) return null;
       var list = Array.isArray(regions) ? regions : [regions];
