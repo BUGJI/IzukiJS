@@ -114,4 +114,19 @@ class TemplateMatchOptionsParserTest {
         assertTrue(valid("{}").isDefault)
         assertTrue(valid("""{"preprocess":null}""").isDefault)
     }
+
+    @Test
+    fun invalidMessagesNameFieldButNeverEchoValues() {
+        val secret = "token-123456"
+        for ((json, field) in listOf(
+            """{"preprocess":"$secret"}""" to "preprocess",
+            """{"preprocess":"color","color":"$secret"}""" to "color",
+            """{"preprocess":"color","color":"#FFFFFF","colorTolerance":"$secret"}""" to "colorTolerance",
+            """{"preprocess":"color","color":"#FFFFFF","colorSim":"$secret"}""" to "colorSim",
+        )) {
+            val parsed = TemplateMatchOptionsParser.parse(JSONObject(json)) as TemplateOptionsParse.Invalid
+            assertEquals(field, parsed.field)
+            assertTrue(parsed.message, !parsed.message.contains(secret))
+        }
+    }
 }

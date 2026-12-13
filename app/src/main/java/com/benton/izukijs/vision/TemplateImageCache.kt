@@ -28,9 +28,14 @@ internal object TemplateImageCache {
      * 超过 [reserveTtlNanos] 没有再次续期就失效、下次 trim 时回落到原容量，不会永久占内存。
      */
     private var reservedEntries = 0
+
+    /** 当前缓存条目（不含已退役、仍被租用的旧 Mat）的像素总字节数。 */
+    private var totalBytes = 0L
     private var reservedUntilNanos = 0L
 
     internal class Entry(val lastModified: Long, val mat: Mat) {
+        /** 像素数据字节数，用于 [MAX_BYTES] 预算。 */
+        val bytes: Long = mat.total() * mat.elemSize()
         var refs: Int = 0
         var retired: Boolean = false
 
@@ -80,7 +85,7 @@ internal object TemplateImageCache {
         val modified = File(path).lastModified()
         val stale = entries[key]
         if (stale != null && stale.lastModified != modified) {
-            entries.remove(key)
+            removeEntry(key)
             if (stale.refs == 0) {
                 runCatching { stale.mat.release() }
             } else {
@@ -107,10 +112,10 @@ internal object TemplateImageCache {
                 return Lease(emptyList(), emptyList())
             }
             if (!baseWasCached && base.refs == 0 && entries[path] === base) {
-                entries.remove(path)
+                removeEntry(path)
                 runCatching { base.mat.release() }
             }
-            Entry(modified, derived).also { entries[key] = it }
+            Entry(modified, derived).also { putEntry(key, it) }
         }
         entry.refs++
         trim()
@@ -132,6 +137,30 @@ internal object TemplateImageCache {
     }
 
     const val MAX_RESERVED_ENTRIES = 128
+
+    /**
+     * 缓存的硬性字节上限，与条目数上限同时生效（[reserve] 只抬高条目数，不抬高字节上限）。
+     * 64 张整屏大小的 RGBA 模板就要 1 GiB 以上；超出预算的条目用完即释放，不留在缓存里。
+     */
+    const val MAX_BYTES = 128L * 1024 * 1024
+
+    /**
+     * [path] 的模板（[variant] 为空时为原图，否则为该派生变体）是否已在缓存中且与文件 mtime 一致。
+     * 只读查询，不改变 LRU 顺序；供调用方决定是否需要先读图片头做尺寸预检。
+     */
+    fun isCached(path: String, variant: String = ""): Boolean = synchronized(lock) {
+        val key = if (variant.isEmpty()) path else "$path$VARIANT_SEPARATOR$variant"
+        val entry = entries.entries.firstOrNull { it.key == key }?.value ?: return false
+        entry.lastModified == File(path).lastModified()
+    }
+
+    private fun putEntry(key: String, entry: Entry) {
+        entries.put(key, entry)?.let { totalBytes -= it.bytes }
+        totalBytes += entry.bytes
+    }
+
+    private fun removeEntry(key: String): Entry? =
+        entries.remove(key)?.also { totalBytes -= it.bytes }
     const val DEFAULT_RESERVE_TTL_MS = 60_000L
 
     fun release(lease: Lease) {
@@ -158,24 +187,30 @@ internal object TemplateImageCache {
                     entry.retired = true
                 }
             }
+            totalBytes = 0L
         }
     }
 
-    /** 淘汰未租用的最老条目；使用中的条目保留到 [release] 后再处理。 */
+    /**
+     * 淘汰未租用的最老条目，直到条目数与字节数都回到上限内；使用中的条目保留到 [release] 后再处理。
+     * acquire / release 都会调用，因此 [reserve] 过期后的下一次找图就会回落，超预算的大模板在租约释放时即被回收。
+     */
     private fun trim() {
-        val reserved = if (reservedEntries > 0 && reservedUntilNanos - System.nanoTime() > 0) {
-            reservedEntries
-        } else {
-            reservedEntries = 0
-            0
-        }
-        val maxEntries = maxOf(DeveloperTuning.current.visionTemplateCacheEntries.coerceAtLeast(1), reserved)
-        if (entries.size <= maxEntries) return
+        val now = System.nanoTime()
+        val maxEntries = TemplateCacheLimits.effectiveMaxEntries(
+            setting = DeveloperTuning.current.visionTemplateCacheEntries,
+            reserved = reservedEntries,
+            reservedUntilNanos = reservedUntilNanos,
+            nowNanos = now,
+        )
+        if (!TemplateCacheLimits.reserveActive(reservedEntries, reservedUntilNanos, now)) reservedEntries = 0
+        if (!TemplateCacheLimits.overLimit(entries.size, totalBytes, maxEntries, MAX_BYTES)) return
         val iterator = entries.entries.iterator()
-        while (entries.size > maxEntries && iterator.hasNext()) {
+        while (TemplateCacheLimits.overLimit(entries.size, totalBytes, maxEntries, MAX_BYTES) && iterator.hasNext()) {
             val entry = iterator.next().value
             if (entry.refs > 0) continue
             iterator.remove()
+            totalBytes -= entry.bytes
             runCatching { entry.mat.release() }
         }
     }
@@ -185,7 +220,7 @@ internal object TemplateImageCache {
         val existing = entries[path]
         if (existing != null) {
             if (existing.lastModified == modified) return existing
-            entries.remove(path)
+            removeEntry(path)
             if (existing.refs == 0) {
                 runCatching { existing.mat.release() }
             } else {
@@ -195,7 +230,7 @@ internal object TemplateImageCache {
         }
 
         val loaded = load(path, logBus) ?: return null
-        return Entry(modified, loaded).also { entries[path] = it }
+        return Entry(modified, loaded).also { putEntry(path, it) }
     }
 
     private fun load(path: String, logBus: LogBus): Mat? {

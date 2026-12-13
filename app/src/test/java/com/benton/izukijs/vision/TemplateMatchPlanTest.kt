@@ -144,4 +144,15 @@ class TemplateMatchPlanTest {
         assertFalse(TemplateMatchPlan.isConstantTemplate(doubleArrayOf(0.5)))
         assertFalse(TemplateMatchPlan.isConstantTemplate(doubleArrayOf()))
     }
+
+    @Test
+    fun templateMayFitUsesScaledSizeAndBothOrientations() {
+        assertTrue(TemplateMatchPlan.templateMayFit(100, 50, 1.0, 100, 50))
+        assertFalse(TemplateMatchPlan.templateMayFit(101, 50, 1.0, 100, 100))
+        // 缩小后能放下。
+        assertTrue(TemplateMatchPlan.templateMayFit(200, 100, 0.5, 100, 50))
+        // EXIF 旋转可能对调宽高：任一方向放得下就交给解码后检查。
+        assertTrue(TemplateMatchPlan.templateMayFit(50, 100, 1.0, 100, 50))
+        assertFalse(TemplateMatchPlan.templateMayFit(1440, 3200, 1.0, 480, 120))
+    }
 }

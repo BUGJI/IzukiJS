@@ -11,6 +11,8 @@ data class BatchRegion(val x: Int, val y: Int, val width: Int?, val height: Int?
  * 其余字段此时没有意义。
  */
 data class BatchItem(
+    /** 在 items 中的下标；日志只记下标，不记调用方的 id。 */
+    val index: Int,
     /** 原样返回给脚本的 id：给出时保留 JSON 类型（字符串 / 数字等），未给时为下标（数字）。 */
     val id: Any,
     val path: String,
@@ -19,8 +21,8 @@ data class BatchItem(
     val limit: Int,
     val options: TemplateMatchOptions,
     val failure: String? = null,
-    /** 解析失败的细节，只用于日志。 */
-    val detail: String? = null,
+    /** 解析失败时出问题的字段名，只用于日志（不含字段值）。 */
+    val field: String? = null,
 )
 
 /** 整批解析结果：整体参数错误时为 [Invalid]，单项错误放在 [BatchItem.failure] 里。 */
@@ -86,7 +88,8 @@ object MatchBatchPlan {
             is Number -> raw.toDouble()
             else -> raw
         }
-        fun fail(reason: String, detail: String) = BatchItem(
+        fun fail(reason: String, field: String) = BatchItem(
+            index = index,
             id = id,
             path = "",
             threshold = DEFAULT_THRESHOLD,
@@ -94,31 +97,32 @@ object MatchBatchPlan {
             limit = 1,
             options = TemplateMatchOptions.DEFAULT,
             failure = reason,
-            detail = detail,
+            field = field,
         )
-        if (obj == null) return fail(REASON_OPTIONS_INVALID, "第 ${index + 1} 项不是对象")
+        if (obj == null) return fail(REASON_OPTIONS_INVALID, "item")
         val path = if (obj.isNull("path")) "" else obj.optString("path", "").trim()
-        if (path.isEmpty()) return fail(REASON_TEMPLATE_MISSING, "第 ${index + 1} 项缺少 path")
+        if (path.isEmpty()) return fail(REASON_TEMPLATE_MISSING, "path")
         // 给了但解析不出数字时判无效，而不是悄悄换成默认阈值。
         val threshold = if (obj.isNull("threshold")) {
             DEFAULT_THRESHOLD
         } else {
             obj.optDouble("threshold", Double.NaN)
         }
-        if (!threshold.isFinite()) return fail(REASON_OPTIONS_INVALID, "第 ${index + 1} 项 threshold 无效")
+        if (!threshold.isFinite()) return fail(REASON_OPTIONS_INVALID, "threshold")
         val region = if (obj.isNull("region")) {
             null
         } else {
             val raw = obj.opt("region") as? JSONObject
-                ?: return fail(REASON_REGION_INVALID, "第 ${index + 1} 项 region 不是对象")
+                ?: return fail(REASON_REGION_INVALID, "region")
             parseRegion(raw)
         }
         val limit = if (obj.isNull("limit")) 1 else obj.optInt("limit", 1)
         val options = when (val parsed = TemplateMatchOptionsParser.parse(obj)) {
             is TemplateOptionsParse.Valid -> parsed.options
-            is TemplateOptionsParse.Invalid -> return fail(REASON_OPTIONS_INVALID, parsed.message)
+            is TemplateOptionsParse.Invalid -> return fail(REASON_OPTIONS_INVALID, parsed.field)
         }
         return BatchItem(
+            index = index,
             id = id,
             path = path,
             threshold = threshold,

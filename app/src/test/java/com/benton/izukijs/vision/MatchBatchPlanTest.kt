@@ -164,4 +164,20 @@ class MatchBatchPlanTest {
         budget.clear()
         assertEquals(0L, budget.totalBytes)
     }
+
+    @Test
+    fun failuresCarryIndexAndFieldOnly() {
+        val list = items(
+            """[{"path":"ok"},{"id":{"secret":"x"},"path":"p","preprocess":"color","color":"bad"},
+                {"path":"p","region":5},{"id":"y"}]""",
+        )
+        assertEquals(listOf(0, 1, 2, 3), list.map { it.index })
+        assertNull(list[0].field)
+        assertEquals("color", list[1].field)
+        assertEquals("region", list[2].field)
+        assertEquals("path", list[3].field)
+        // id 原样留给结果，但不进入用于日志的字段。
+        assertTrue(list[1].id.toString().contains("secret"))
+        assertTrue(list.none { it.field?.contains("secret") == true })
+    }
 }

@@ -129,6 +129,15 @@ object TemplateMatchPlan {
     fun defaultVerifyMargin(coarseScale: Double): Int =
         if (coarseScale <= 0.0) 4 else max(4, ceil(1.0 / coarseScale).toInt() + 2)
 
+    /**
+     * 只凭图片头尺寸预判模板缩放后能否放进区域。OpenCV imread 会按 EXIF 方向旋转 JPEG，
+     * 头里的宽高可能与解码结果对调，所以两个方向都放不下才判「放不下」；放得下时仍以解码后的检查为准。
+     */
+    fun templateMayFit(width: Int, height: Int, scale: Double, regionWidth: Int, regionHeight: Int): Boolean {
+        val (w, h) = scaledSize(width, height, scale)
+        return (w <= regionWidth && h <= regionHeight) || (h <= regionWidth && w <= regionHeight)
+    }
+
     /** 标准差低于该值视为该通道无变化。 */
     private const val CONSTANT_STDDEV_EPSILON = 1e-6
 

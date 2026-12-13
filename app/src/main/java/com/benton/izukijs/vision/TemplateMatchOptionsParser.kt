@@ -61,10 +61,13 @@ object TemplateColorFilter {
     }
 }
 
-/** 扩展选项解析结果；[Invalid.message] 直接用于警告日志。 */
+/**
+ * 扩展选项解析结果。[Invalid.message] 直接用于警告日志，只含字段名与期望格式，
+ * 不回显调用方传入的值（脚本参数可能是任意对象，日志会落盘）。
+ */
 sealed class TemplateOptionsParse {
     data class Valid(val options: TemplateMatchOptions) : TemplateOptionsParse()
-    data class Invalid(val message: String) : TemplateOptionsParse()
+    data class Invalid(val field: String, val message: String) : TemplateOptionsParse()
 }
 
 /**
@@ -79,15 +82,16 @@ object TemplateMatchOptionsParser {
         val preprocessName = if (obj.isNull("preprocess")) "" else obj.optString("preprocess", "")
         val preprocess = TemplatePreprocess.parse(preprocessName)
             ?: return TemplateOptionsParse.Invalid(
-                "找图选项无效：preprocess=$preprocessName（可选 $VALID_PREPROCESS）",
+                "preprocess",
+                "找图选项无效：preprocess 不是可识别的名称（可选 $VALID_PREPROCESS）",
             )
         var color = 0
         var tolerance = TemplateColorFilter.DEFAULT_TOLERANCE
         if (preprocess == TemplatePreprocess.COLOR) {
             color = TemplateColorFilter.parseColor(obj.opt("color"))
                 ?: return TemplateOptionsParse.Invalid(
-                    "找图选项无效：preprocess=color 需要 color（\"#RRGGBB\" / \"0xRRGGBB\" / 整数），" +
-                        "当前为 ${obj.opt("color")}",
+                    "color",
+                    "找图选项无效：preprocess=color 需要有效的 color（\"#RRGGBB\" / \"0xRRGGBB\" / 整数）",
                 )
             tolerance = when {
                 // colorTolerance 与 colorSim 同时给出时以显式容差为准。
@@ -95,7 +99,8 @@ object TemplateMatchOptionsParser {
                     val raw = obj.optDouble("colorTolerance", Double.NaN)
                     if (!raw.isFinite()) {
                         return TemplateOptionsParse.Invalid(
-                            "找图选项无效：colorTolerance=${obj.opt("colorTolerance")}（应为 0..255）",
+                            "colorTolerance",
+                            "找图选项无效：colorTolerance 应为 0..255 的数字",
                         )
                     }
                     raw.roundToInt().coerceIn(0, 255)
@@ -103,7 +108,8 @@ object TemplateMatchOptionsParser {
                 obj.has("colorSim") && !obj.isNull("colorSim") ->
                     TemplateColorFilter.toleranceFromSim(obj.optDouble("colorSim", Double.NaN))
                         ?: return TemplateOptionsParse.Invalid(
-                            "找图选项无效：colorSim=${obj.opt("colorSim")}（应为 0..1）",
+                            "colorSim",
+                            "找图选项无效：colorSim 应为 0..1 的数字",
                         )
                 else -> TemplateColorFilter.DEFAULT_TOLERANCE
             }

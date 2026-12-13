@@ -694,6 +694,8 @@ var hit = images.findImage("/sdcard/tpl/digit7.png", 0.8, { x: 300, y: 900, widt
 | `preprocess` / `binaryThreshold` / `color` / `colorTolerance` / `colorSim` / `baseWidth` / `coarse` / `coarseMargin` | 同「找图扩展选项」；`coarse` 仅 `limit` 为 1 时生效 |
 
 `options`：`{ path }`，给出图片路径时在该图片上匹配、不截图（便于回放 / 测试，此时 `seq` 为 `-1`）。
+图片文件与模板按同一规则解码：取未预乘 alpha 的 RGB 并视为不透明（与模板的 `imread` 一致），所以带半透明像素的
+PNG 与自身匹配时分数一致；`images.findImageInRaw` 同样如此。实时截图本身是不透明画面，不受影响。
 
 返回：
 
@@ -729,7 +731,10 @@ var hit = images.findImage("/sdcard/tpl/digit7.png", 0.8, { x: 300, y: 900, widt
 - 模板仍走进程级模板缓存（开发者选项「模板缓存数量」，默认 8 格）。一批需要的模板条目多于容量时
   （例如 0–9 十张数字），`matchBatch` 会临时把容量下限抬到本批所需条目数（每个「路径 + 预处理 + baseWidth」
   一格，单结果 `coarse` 再加一格，最多 128），每次调用续期 60 秒；60 秒内没有再调用就回落到设置值。
-  因此循环读倒计时不会每轮重新读盘 / 预处理。
+  因此循环读倒计时不会每轮重新读盘 / 预处理。模板缓存另有 128 MiB 的硬性字节上限，临时下限不会突破它：
+  超出时最久未用的模板在租约释放后立即回收，几张整屏大小的模板不会长期占用内存。
+- 模板尚未缓存时先只读图片头：缩放后放不进区域的模板直接返回 `TEMPLATE_LARGER_THAN_REGION`，不解码也不进缓存。
+- 失败项的日志只记下标、字段名与原因码，不记录 `id` 或字段值；`id` 只在结果里原样返回。
 
 ```js
 var digits = [];

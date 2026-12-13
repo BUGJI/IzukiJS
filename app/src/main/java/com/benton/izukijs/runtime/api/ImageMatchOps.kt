@@ -1,6 +1,7 @@
 package com.benton.izukijs.runtime.api
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
@@ -166,6 +167,7 @@ internal class ImageMatchOps(
                 threshold,
                 Rect(0, 0, screen.width, screen.height),
                 1,
+                fileSource = true,
             ).firstOrNull()
             if (match == null) {
                 PerfMetrics.count("image.findImage.miss")
@@ -231,7 +233,11 @@ internal class ImageMatchOps(
             var hits = 0
             var stopped = false
             PerfMetrics.measure("image.matchBatch") {
-                MatchFrame.of(screen, MatchBatchPlan.FRAME_CACHE_BUDGET_BYTES).use { matchFrame ->
+                MatchFrame.of(
+                    screen,
+                    MatchBatchPlan.FRAME_CACHE_BUDGET_BYTES,
+                    fileSource = sourcePath.isNotBlank(),
+                ).use { matchFrame ->
                     for (item in items) {
                         if (isExitRequested()) {
                             stopped = true
@@ -275,11 +281,12 @@ internal class ImageMatchOps(
 
     private fun matchBatchItem(frame: MatchFrame, item: BatchItem): Outcome {
         item.failure?.let { reason ->
-            logBus.warn("批量找图 ${item.id}：${item.detail ?: reason}")
+            // 只记下标、字段名与固定原因码：id / 字段值来自脚本，可能是任意对象，不进日志。
+            logBus.warn("批量找图第 ${item.index + 1} 项：$reason${item.field?.let { "（字段 $it）" } ?: ""}")
             return Outcome.failed(reason)
         }
         val window = MatchBatchPlan.clampRegion(item.region, frame.width, frame.height) ?: run {
-            logBus.warn("批量找图 ${item.id} 区域无效: ${item.region}")
+            logBus.warn("批量找图第 ${item.index + 1} 项：${MatchBatchPlan.REASON_REGION_INVALID}（与截图无交集或宽高非正）")
             return Outcome.failed(MatchBatchPlan.REASON_REGION_INVALID)
         }
         val rect = Rect(window.x, window.y, window.x + window.width, window.y + window.height)
@@ -321,9 +328,10 @@ internal class ImageMatchOps(
         region: Rect,
         limit: Int,
         options: TemplateMatchOptions = TemplateMatchOptions.DEFAULT,
+        fileSource: Boolean = false,
     ): List<Match> = PerfMetrics.measure("image.matchTemplate") {
         if (!ImageOpenCv.ensure(logBus)) return emptyList()
-        MatchFrame.of(screen).use { frame ->
+        MatchFrame.of(screen, fileSource = fileSource).use { frame ->
             matchOn(frame, templatePath, threshold, region, limit, options).matches
         }
     }
@@ -349,6 +357,7 @@ internal class ImageMatchOps(
             TemplateMatchPlan.templateScale(frame.width, frame.height, options.baseWidth)
         }
         val variant = if (options.isDefault) "" else TemplateMatchPlan.variantKey(scale, options)
+        precheckTemplate(templatePath, variant, scale, region)?.let { return Outcome.failed(it) }
         val lease = if (variant.isEmpty()) {
             TemplateImageCache.acquire(listOf(templatePath), logBus, "找图")
         } else {
@@ -637,6 +646,33 @@ internal class ImageMatchOps(
     }
 
     /**
+     * 模板尚未进缓存时先只读图片头：读不出尺寸、或缩放后无论哪个方向都放不进区域时直接失败，
+     * 不解码、不派生，避免这些注定跳过的模板（可能是整屏大图）占满进程级缓存。
+     * 已缓存时跳过（解码后的精确检查仍在 [matchOn] 中）。
+     */
+    private fun precheckTemplate(path: String, variant: String, scale: Double, region: Rect): String? {
+        if (TemplateImageCache.isCached(path, variant)) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        runCatching { BitmapFactory.decodeFile(path, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            // BitmapFactory 读不出头时交给 OpenCV 再试一次（格式支持并不完全一致），由缓存负责报缺失。
+            return null
+        }
+        val fits = TemplateMatchPlan.templateMayFit(
+            bounds.outWidth,
+            bounds.outHeight,
+            scale,
+            region.width(),
+            region.height(),
+        )
+        if (!fits) {
+            logBus.debug("找图 ${File(path).name} → 跳过：模板大于查找区域（未解码）✗")
+            return MatchBatchPlan.REASON_TEMPLATE_LARGER_THAN_REGION
+        }
+        return null
+    }
+
+    /**
      * 模板是否为纯色（所有通道零方差）。结果记在缓存条目上，每张模板 / 变体只算一次、只警告一次。
      * 适用于所有预处理：二值化同样可能得到全黑 / 全白模板，RAW 纯色模板也一样会在 TM_CCOEFF_NORMED 下处处「命中」。
      */
@@ -768,11 +804,39 @@ internal class ImageMatchOps(
         }
 
         companion object {
-            /** [bitmap] 必须在 [close] 之前保持有效（延迟转换时才读取像素）。 */
-            fun of(bitmap: Bitmap, budgetBytes: Long = Long.MAX_VALUE): MatchFrame =
+            /**
+             * [bitmap] 必须在 [close] 之前保持有效（延迟转换时才读取像素）。
+             *
+             * [fileSource] 为 true（来自图片文件，经 BitmapFactory 解码，像素为预乘 alpha）时，
+             * 按模板的解码规则对齐：模板由 OpenCV `imread(IMREAD_COLOR)` 读入，得到未预乘的 RGB 且丢弃 alpha
+             * （再补成不透明 RGBA）。因此这里先反预乘、再把 alpha 置为 255；否则半透明白色字形
+             * 在文件里是 (255,255,255,a)，预乘后变暗，与模板自身匹配也会失败。
+             * 实时截图是不透明画面（alpha 恒为 255，预乘与否相同），跳过这两次转换。
+             */
+            fun of(bitmap: Bitmap, budgetBytes: Long = Long.MAX_VALUE, fileSource: Boolean = false): MatchFrame =
                 MatchFrame(bitmap.width, bitmap.height, budgetBytes) {
-                    Mat().also { Utils.bitmapToMat(bitmap, it) }
+                    if (fileSource && bitmap.hasAlpha()) {
+                        fileBitmapToOpaqueMat(bitmap)
+                    } else {
+                        Mat().also { Utils.bitmapToMat(bitmap, it) }
+                    }
                 }
+
+            private fun fileBitmapToOpaqueMat(bitmap: Bitmap): Mat {
+                val rgba = Mat()
+                val rgb = Mat()
+                try {
+                    Utils.bitmapToMat(bitmap, rgba, true)
+                    Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
+                    Imgproc.cvtColor(rgb, rgba, Imgproc.COLOR_RGB2RGBA)
+                } catch (t: Throwable) {
+                    rgba.release()
+                    throw t
+                } finally {
+                    rgb.release()
+                }
+                return rgba
+            }
         }
     }
 }
