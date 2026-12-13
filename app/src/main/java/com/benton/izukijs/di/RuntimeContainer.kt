@@ -75,7 +75,6 @@ class RuntimeContainer(
             },
             virtualScreen = control.virtualScreenManager,
             recordingHooks = recordingHooks,
-            usbBoards = control.usbBoards,
         )
     }
 

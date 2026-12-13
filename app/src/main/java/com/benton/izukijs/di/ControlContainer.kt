@@ -77,8 +77,8 @@ class ControlContainer(
     /** 通用 HID 固件（IzukiJS_USB）的 USB 板链路。 */
     val usbHid = UsbHidLink(application, core.logBus)
 
-    /** 「USB HID」唯一入口：老 OTG 固件和通用 HID 固件的板子，连上哪块用哪块。 */
-    val usbBoards = UsbBoards(usbOtg, usbHid, core.logBus, core.appScope)
+    /** 「USB HID」入口：老 OTG 固件和通用 HID 固件的板子，连上后注册为「USB HID」控制后端。 */
+    val usbBoards = UsbBoards(usbOtg, usbHid, controllerManager, core.logBus, core.appScope)
 
     val adbManager = AdbManager(application, controllerManager, core.logBus, core.appScope)
 }

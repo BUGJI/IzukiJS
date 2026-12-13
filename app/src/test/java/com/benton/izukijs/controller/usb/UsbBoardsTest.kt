@@ -35,4 +35,15 @@ class UsbBoardsTest {
         assertNull(UsbBoards.boardKind(UsbOtgStatus.DISCONNECTED, UsbHidStatus.DISCONNECTED))
         assertNull(UsbBoards.boardKind(UsbOtgStatus.UNSUPPORTED, UsbHidStatus.UNSUPPORTED))
     }
+
+    @Test
+    fun registersTheBoardWhoseSessionIsUp() {
+        assertEquals(UsbBoardKind.HID, UsbBoards.registeredKind(UsbOtgStatus.DISCONNECTED, UsbHidStatus.READY))
+        assertEquals(UsbBoardKind.OTG, UsbBoards.registeredKind(UsbOtgStatus.READY, UsbHidStatus.DISCONNECTED))
+        // 通用固件会话已建立时优先注册它（两块同时插的极端情况）。
+        assertEquals(UsbBoardKind.HID, UsbBoards.registeredKind(UsbOtgStatus.READY, UsbHidStatus.READY))
+        // 只是插着、还在授权 / 连接中：不注册。
+        assertNull(UsbBoards.registeredKind(UsbOtgStatus.PERMISSION_REQUIRED, UsbHidStatus.PERMISSION_REQUIRED))
+        assertNull(UsbBoards.registeredKind(UsbOtgStatus.DISCONNECTED, UsbHidStatus.CONNECTING))
+    }
 }

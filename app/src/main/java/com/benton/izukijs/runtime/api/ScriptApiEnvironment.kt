@@ -113,8 +113,6 @@ class ScriptApiEnvironment(
                 { httpSettingsRepository.current().enabled },
                 virtualScreen,
                 { runMode },
-                inputApi::isUsbOtgReady,
-                inputApi::isUsbOnly,
             ),
             "permissions",
         )

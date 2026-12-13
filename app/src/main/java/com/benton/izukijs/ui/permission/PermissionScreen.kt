@@ -45,7 +45,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.benton.izukijs.R
-import com.benton.izukijs.controller.usb.UsbOtgStatus
 import com.benton.izukijs.core.net.HttpSettings
 import com.benton.izukijs.core.permission.LocalNetworkPermission
 import com.benton.izukijs.core.permission.SystemPermissionChecks
@@ -220,8 +219,8 @@ fun PermissionScreen(
 
     // 任一读取 / 操作后端就绪即视为该维度已授权。
     val readReady = screenCaptureActive || accessibilityReady || shizukuReady || adbReady || rootReady
-    // 连上哪块 USB 板就用哪块：板子连着即可操作。
-    val usbOtgReady = usbOtgStatus == UsbOtgStatus.READY
+    // USB 板连上后注册为「USB HID」控制后端，和其他后端一样按就绪统计。
+    val usbOtgReady = ControlMode.USB_HID in readyModes
     val operateReady = hidReady || usbOtgReady || accessibilityReady || shizukuReady || adbReady || rootReady
 
     val state = PermissionUiState(

@@ -1,10 +1,14 @@
 package com.benton.izukijs.controller.usb
 
+import com.benton.izukijs.controller.ControllerManager
+import com.benton.izukijs.controller.DeviceController
 import com.benton.izukijs.controller.hid.HidController
 import com.benton.izukijs.controller.hid.UsbHidLink
 import com.benton.izukijs.controller.hid.UsbHidStatus
 import com.benton.izukijs.core.log.LogBus
+import com.benton.izukijs.model.ControlMode
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -20,20 +24,22 @@ enum class UsbBoardKind {
 }
 
 /**
- * 「USB HID」唯一入口：两种固件的板子都在这里连，连上哪块就用哪块。
+ * 「USB HID」入口：两种固件的板子都在这里连，并把连上的那块注册为「USB HID」控制后端
+ * （[ControlMode.USB_HID]），和其他后端一样按能力 / 操作优先级 / 注册先后参与选择。
  *
  * - 插的是通用 HID 固件就连 [hid]，否则连老 OTG 固件 [otg]；
- * - 脚本输入：板子连着时走 USB，失败返回 false，不回退其他后端（见 InputApi）；
+ * - 通用 HID 固件：[HidController]（与蓝牙板共用命令生成，链路换成 USB）；老 OTG 固件：[UsbOtgController]；
  * - 状态沿用 [UsbOtgStatus]，界面只需一套展示。
  */
 class UsbBoards(
     val otg: UsbOtgManager,
     val hid: UsbHidLink,
+    private val controllers: ControllerManager,
     logBus: LogBus,
     scope: CoroutineScope,
 ) {
-    /** 通用 HID 固件板子的输入后端：与蓝牙板共用同一套命令生成逻辑，只是链路换成 USB。 */
-    private val hidController = HidController(hid, logBus)
+    private val hidController = HidController(hid, logBus, ControlMode.USB_HID)
+    private val otgController = UsbOtgController(otg, logBus)
 
     val status: StateFlow<UsbOtgStatus> =
         combine(otg.status, hid.status, hid.hidReady, hid.touchPresent) { otgStatus, hidStatus, hidReady, touch ->
@@ -49,6 +55,14 @@ class UsbBoards(
             if (k == UsbBoardKind.HID) hidVersion else otgVersion
         }.stateIn(scope, SharingStarted.Eagerly, null)
 
+    init {
+        scope.launch {
+            combine(otg.status, hid.status, hid.hidReady, hid.touchPresent) { otgStatus, hidStatus, _, _ ->
+                registeredController(otgStatus, hidStatus)
+            }.collect { target -> updateRegistration(target) }
+        }
+    }
+
     /** 插着通用 HID 固件的板子就连它，否则按老 OTG 固件找板子。 */
     fun connect() {
         if (hid.boardCount() > 0) hid.connect() else otg.connect()
@@ -59,14 +73,26 @@ class UsbBoards(
         otg.disconnect()
     }
 
-    /** 通用 HID 固件的板子已连上且手机已出现它的触摸设备时，返回它的输入后端。 */
-    fun activeHid(): HidController? = hidController.takeIf { hid.isReady }
+    private fun registeredController(otgStatus: UsbOtgStatus, hidStatus: UsbHidStatus): DeviceController? =
+        when (registeredKind(otgStatus, hidStatus)) {
+            UsbBoardKind.HID -> hidController
+            UsbBoardKind.OTG -> otgController
+            null -> null
+        }
 
-    /** 老 OTG 固件的板子已连上。 */
-    fun otgConnected(): Boolean = otg.status.value == UsbOtgStatus.READY
-
-    /** 有任一 USB 板连上：脚本输入此时走 USB。 */
-    fun connected(): Boolean = activeHid() != null || otgConnected()
+    /**
+     * 连上的板子注册为「USB HID」后端；同一个控制器已注册时不重复注册（重复注册会把它挪到
+     * 注册顺序末尾，改变「自动」时的先后）。是否可用由控制器的 isReady() 实时判断
+     * （通用固件要求手机已出现触摸设备，老固件要求默认竖屏主屏）。
+     */
+    private fun updateRegistration(target: DeviceController?) {
+        val current = controllers.all().firstOrNull { it.mode == ControlMode.USB_HID }
+        when {
+            target == null -> if (current != null) controllers.unregister(ControlMode.USB_HID)
+            current !== target -> controllers.register(target)
+        }
+        controllers.refresh()
+    }
 
     internal companion object {
         /**
@@ -81,6 +107,13 @@ class UsbBoards(
             hid == UsbHidStatus.ERROR -> UsbOtgStatus.ERROR
             hid == UsbHidStatus.PERMISSION_REQUIRED && otg == UsbOtgStatus.DISCONNECTED -> UsbOtgStatus.PERMISSION_REQUIRED
             else -> otg
+        }
+
+        /** 哪块板子该注册为后端：会话已建立（READY）的那块；通用固件优先。 */
+        fun registeredKind(otg: UsbOtgStatus, hid: UsbHidStatus): UsbBoardKind? = when {
+            hid == UsbHidStatus.READY -> UsbBoardKind.HID
+            otg == UsbOtgStatus.READY -> UsbBoardKind.OTG
+            else -> null
         }
 
         fun boardKind(otg: UsbOtgStatus, hid: UsbHidStatus): UsbBoardKind? = when {

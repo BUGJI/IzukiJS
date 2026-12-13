@@ -154,13 +154,14 @@ fun RunScreen(
     val adbReady = ControlMode.ADB in ui.readyModes
     val rootReady = ControlMode.ROOT in ui.readyModes
     val hidReady = ControlMode.HID in ui.readyModes
+    val usbHidReady = ControlMode.USB_HID in ui.readyModes
     val readReady = ui.screenCaptureActive || accessibilityReady || shizukuReady || adbReady || rootReady
-    val operateReady = hidReady || ui.usbOtgReady || accessibilityReady || shizukuReady || adbReady || rootReady
+    val operateReady = hidReady || usbHidReady || accessibilityReady || shizukuReady || adbReady || rootReady
 
     val grantedCapabilities = listOfNotNull(
         if (ui.screenCaptureActive) stringResource(R.string.run_capture_label) else null,
         if (hidReady) ControlMode.HID.localizedName() else null,
-        if (ui.usbOtgReady) stringResource(R.string.ctrl_usb_otg_title) else null,
+        if (usbHidReady) ControlMode.USB_HID.localizedName() else null,
         if (accessibilityReady) ControlMode.ACCESSIBILITY.localizedName() else null,
         if (shizukuReady) ControlMode.SHIZUKU.localizedName() else null,
         if (adbReady) ControlMode.ADB.localizedName() else null,

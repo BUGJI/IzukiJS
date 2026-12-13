@@ -56,7 +56,7 @@ enum class UsbOtgMotionResult {
     FAILED,
 }
 
-class UsbOtgManager(private val context: Context, private val logBus: LogBus? = null) {
+class UsbOtgManager(private val context: Context, private val logBus: LogBus? = null) : UsbOtgTouch {
     private val usb = context.getSystemService(UsbManager::class.java)
     private val displayManager = context.getSystemService(DisplayManager::class.java)
     private val inputManager = context.getSystemService(InputManager::class.java)
@@ -172,12 +172,12 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
         }
     }
 
-    fun canTap(): Boolean = session?.valid == true && portraitDisplay() != null && hasTouchInput()
+    override fun canTap(): Boolean = session?.valid == true && portraitDisplay() != null && hasTouchInput()
 
     /** 当前会话的板端是否声明了 DOWN / MOVE / UP（协议 v2）；未连接为 null。 */
     fun supportsContact(): Boolean? = session?.takeIf { it.valid }?.caps?.supportsContact
 
-    fun swipe(
+    override fun swipe(
         x1: Double,
         y1: Double,
         x2: Double,
@@ -192,7 +192,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
      * 长按：板端声明了计时上限（固件 1.2.0 起）且时长在上限内时，发一条带时长的 TAP，由板子计时；
      * 否则（老固件、超出上限）按 DOWN / 保活 MOVE / UP 发送。
      */
-    fun press(x: Double, y: Double, durationMs: Long, stillSelected: () -> Boolean): UsbOtgMotionResult {
+    override fun press(x: Double, y: Double, durationMs: Long, stillSelected: () -> Boolean): UsbOtgMotionResult {
         val holdMax = session?.takeIf { it.valid }?.holdMaxMs
         if (UsbOtgProtocol.useBoardHold(durationMs, holdMax)) return heldTap(x, y, durationMs, stillSelected)
         return runMotion(stillSelected) { toAxis -> UsbTouchPlanner.press(x, y, durationMs, toAxis) }
@@ -362,7 +362,7 @@ class UsbOtgManager(private val context: Context, private val logBus: LogBus? = 
         }
     }
 
-    fun tap(x: Double, y: Double, stillSelected: () -> Boolean): Boolean {
+    override fun tap(x: Double, y: Double, stillSelected: () -> Boolean): Boolean {
         if (Looper.myLooper() == Looper.getMainLooper() || !transfer.tryLock()) return false
         try {
             val current = session ?: return false

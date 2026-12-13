@@ -22,9 +22,6 @@ class PermissionsApi(
     private val httpEnabled: () -> Boolean = { false },
     private val virtualScreen: VirtualScreenManager? = null,
     private val runModeProvider: () -> RunMode = { RunMode.FOREGROUND },
-    private val usbOtgReady: () -> Boolean = { false },
-    /** 「仅 USB OTG」是否开启：开启后主屏点击 / 长按 / 滑动只走 USB，不回退其他后端。 */
-    private val usbOnly: () -> Boolean = { false },
 ) {
 
     @JavascriptInterface
@@ -44,7 +41,8 @@ class PermissionsApi(
     fun hid(): Boolean = ControlMode.HID in controllers.readyModes.value
 
     @JavascriptInterface
-    fun usbOtg(): Boolean = usbOtgReady()
+    /** USB HID 板（老 OTG 固件或通用 HID 固件）是否已作为控制后端就绪（接口名沿用 usbOtg）。 */
+    fun usbOtg(): Boolean = ControlMode.USB_HID in controllers.readyModes.value
 
     @JavascriptInterface
     fun overlay(): Boolean = SystemPermissionChecks.canDrawOverlays(context)
@@ -122,8 +120,7 @@ class PermissionsApi(
         if (usesVirtualDisplay()) {
             controllers.controllerFor(Capability.GESTURE) != null
         } else {
-            // 仅 USB 时其他后端不会被用来点击，就绪与否只看 USB 板。
-            if (usbOnly()) usbOtg() else existingInputReady()
+            existingInputReady()
         }
 
     private fun existingInputReady(): Boolean =
@@ -131,7 +128,8 @@ class PermissionsApi(
             ControlMode.SHIZUKU in controllers.readyModes.value ||
             ControlMode.ADB in controllers.readyModes.value ||
             ControlMode.ROOT in controllers.readyModes.value ||
-            ControlMode.HID in controllers.readyModes.value
+            ControlMode.HID in controllers.readyModes.value ||
+            ControlMode.USB_HID in controllers.readyModes.value
 
     /** 是否有截图来源（无障碍/Shizuku/无线调试/Root 或持续录屏；目标为虚拟屏时为虚拟屏帧源）。 */
     @JavascriptInterface

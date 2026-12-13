@@ -82,6 +82,7 @@
     <string name="control_shizuku">Shizuku</string>
     <string name="control_adb">无线调试</string>
     <string name="control_hid">蓝牙 HID</string>
+    <string name="control_usb_hid">USB HID</string>
     <string name="control_root">Root</string>
 
     <string name="capability_gesture">手势</string>
@@ -625,7 +626,7 @@
     <string name="ctrl_open_permissions">前往权限与能力</string>
     <string name="ctrl_usb_otg_title">USB HID</string>
     <string name="ctrl_click_routing_title">USB HID 板</string>
-    <string name="ctrl_usb_otg_description">插上 USB 板并连上后，脚本输入走 USB 板，失败时不回退其他方式；没连 USB 板时沿用操作优先级。老 OTG 固件只管点击、长按、滑动；通用 HID 固件（IzukiJS_USB）还管手势、按键和文字。老 OTG 固件只支持默认方向的竖屏主屏；目标是虚拟屏时仍走原有的虚拟屏注入。</string>
+    <string name="ctrl_usb_otg_description">板子连上后作为「USB HID」控制后端，和其他后端一样按上面的操作优先级选择：选「自动」时按连接先后，想固定走 USB 就在操作优先级里选「USB HID」。老 OTG 固件管点击、长按、滑动（只支持默认方向的竖屏主屏）；通用 HID 固件（IzukiJS_USB）还管手势、按键和文字。</string>
     <string name="ctrl_usb_otg_unsupported">此设备不支持 USB 主机模式</string>
     <string name="ctrl_usb_otg_disconnected">未连接。请插入兼容板并点击连接。</string>
     <string name="ctrl_usb_otg_multiple">检测到多块兼容板，请只保留一块</string>
@@ -638,7 +639,7 @@
     <string name="ctrl_usb_otg_disconnect">断开 USB</string>
     <string name="ctrl_usb_otg_manage">前往权限与能力连接 USB</string>
     <string name="perm_usb_otg_description">连接 USB HID 板（老 OTG 固件或通用 HID 固件），授权后由板子模拟触屏和键盘完成操作。</string>
-    <string name="perm_usb_otg_route_hint">连上哪块用哪块：板子连着时，脚本的点击、长按、滑动（通用固件还有手势、按键、文字）都走 USB，失败不回退其他方式。</string>
+    <string name="perm_usb_otg_route_hint">连上后作为「USB HID」后端参与操作优先级；想让脚本固定走 USB，到「设置 → 控制后端 → 操作优先级」选「USB HID」。</string>
     <string name="ctrl_usb_otg_target" translatable="false">IZUKIOTGTARGET</string>
     <string name="ctrl_usb_otg_touch_count">Android 收到的板端触摸：%1$d 次</string>
     <string name="run_mode_foreground">前台</string>

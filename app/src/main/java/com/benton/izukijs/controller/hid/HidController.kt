@@ -13,16 +13,16 @@ import kotlin.math.roundToInt
  * HID 控制后端。手机作 HID 主机，通过外部数位板狗以绝对坐标注入输入。
  *
  * 链路可以是蓝牙板（[HidGattClient]，注册为「蓝牙 HID」控制模式），也可以是
- * USB 板（[UsbHidLink]，由 USB 入口直接使用，不注册控制模式）；两种板子固件输入层同源、协议 v3 相同。
+ * USB 板（[UsbHidLink]，注册为「USB HID」控制模式）；两种板子固件输入层同源、协议 v3 相同。
  *
  * 能力：绝对坐标指针、单指手势、键盘、文本。无控件树/截图/Shell。
  */
 class HidController(
     private val client: HidLink,
     private val logBus: LogBus,
+    /** 蓝牙板为 [ControlMode.HID]，USB 板（通用 HID 固件）为 [ControlMode.USB_HID]。 */
+    override val mode: ControlMode = ControlMode.HID,
 ) : DeviceController {
-
-    override val mode: ControlMode = ControlMode.HID
 
     private val cachedCapabilities: Set<Capability> = setOf(
         Capability.ABSOLUTE_POINTER,
