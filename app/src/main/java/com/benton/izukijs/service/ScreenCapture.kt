@@ -68,6 +68,7 @@ class ScreenCapture(private val logBus: LogBus) {
 
     /** 最近一帧的副本：画面静止时 ImageReader 不会再产出帧，用它兜底避免重试 + 慢速回退。 */
     private var lastFrame: Bitmap? = null
+    private val health = CaptureHealth()
 
     private data class CaptureGeometry(
         val width: Int,
@@ -187,12 +188,31 @@ class ScreenCapture(private val logBus: LogBus) {
             PerfMetrics.count("capture.screen.rotating")
             return@measure null
         }
-        // 已有缓存时不再为等新帧阻塞：有新帧就取，没有就立刻返回上一帧。
+        // 缓存长时间未更新时才限频等一帧，正常静止页仍可使用。
         val waitForFirstFrame = synchronized(captureLock) { lastFrame == null }
         // 等待新帧的 retry-sleep 与位图转换都不在锁内，避免阻塞主线程的 stop()/resize()。
         val retries = if (waitForFirstFrame) DeveloperTuning.current.firstCaptureRetry else 1
-        val image = acquireLatest(reader, retries, waitForNewFrame, waitTimeoutMs)
+        val image = try {
+            val first = acquireLatest(reader, retries, waitForNewFrame, waitTimeoutMs)
+            if (first == null && !waitForNewFrame && synchronized(captureLock) {
+                    lastFrame != null && health.shouldProbe(SystemClock.elapsedRealtime())
+                }
+            ) {
+                acquireLatest(reader, 1, true, FRESH_FRAME_RETRY_MS)
+            } else first
+        } catch (e: Exception) {
+            rejectCapture(reader, generation, e.javaClass.simpleName)
+            return@measure null
+        }
         if (image == null) {
+            synchronized(captureLock) {
+                if (generation != geometryGeneration) return@measure null
+                val now = SystemClock.elapsedRealtime()
+                val age = health.age(now)
+                if (lastFrame != null && age != null && age >= CaptureHealth.STALE_MS && health.stale(now)) {
+                    logBus.warn("录屏暂未更新，缓存帧龄 ${age}ms，可能为静止画面")
+                }
+            }
             PerfMetrics.count("capture.screen.cached")
             return@measure cachedCopy()
         }
@@ -207,15 +227,14 @@ class ScreenCapture(private val logBus: LogBus) {
         val bitmap = try {
             imageConverter.toBitmap(image)
         } catch (t: Throwable) {
-            PerfMetrics.count("capture.screen.error")
-            logBus.warn("屏幕帧转换失败：${t.message}")
-            null
+            rejectCapture(reader, generation, "convert:${t.javaClass.simpleName}")
+            return@measure null
         } finally {
             runCatching { image.close() }
         }
         if (bitmap == null) {
-            PerfMetrics.count("capture.screen.cached")
-            cachedCopy()
+            rejectCapture(reader, generation, "empty_plane")
+            null
         } else {
             val accepted = synchronized(captureLock) {
                 if (generation != geometryGeneration) {
@@ -224,6 +243,7 @@ class ScreenCapture(private val logBus: LogBus) {
                     frameSeqValue++
                     // 调用方会 recycle 返回值，这里保留一份副本供静态画面兜底。
                     updateCache(bitmap)
+                    acceptedFrame()
                     true
                 }
             }
@@ -425,6 +445,23 @@ class ScreenCapture(private val logBus: LogBus) {
         }
     }
 
+    private fun rejectCapture(reader: ImageReader, generation: Long, reason: String) {
+        synchronized(captureLock) {
+            if (reader !== imageReader || generation != geometryGeneration) return
+            // 同时使仍在转换的旧帧失效，防止取图错误后的下一次读取重新命中旧缓存。
+            geometryGeneration++
+            lastFrame?.recycle()
+            lastFrame = null
+            frameSeqValue++
+            PerfMetrics.count("capture.screen.error")
+            if (health.failed(SystemClock.elapsedRealtime())) logBus.warn("录屏取帧失败，缓存已清除 ($reason)")
+        }
+    }
+
+    private fun acceptedFrame() {
+        if (health.accepted(SystemClock.elapsedRealtime())) logBus.info("录屏已收到新帧")
+    }
+
     private fun acquireLatest(
         reader: ImageReader,
         retries: Int,
@@ -438,7 +475,7 @@ class ScreenCapture(private val logBus: LogBus) {
         }
         var attempt = 0
         while (true) {
-            val image = runCatching { reader.acquireLatestImage() }.getOrNull()
+            val image = reader.acquireLatestImage()
             if (image != null) return image
             if (deadline > 0L) {
                 if (SystemClock.elapsedRealtime() >= deadline) return null

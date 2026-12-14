@@ -920,6 +920,7 @@ log(result.ok + " steps=" + result.steps);
 var hit = ocr.find("登录");
 if (hit) click(hit.x, hit.y);
 
+// frameUniform 表示整屏稀疏采样亮度接近一致，不能单独据此判定截图失败。
 var result = JSON.parse(ocr.recognizeBlocksJson());
 result.blocks.forEach(function (block) {
   log(block.text + " @ " + block.x + "," + block.y);

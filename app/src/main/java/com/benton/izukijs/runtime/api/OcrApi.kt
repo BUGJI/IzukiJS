@@ -2,6 +2,7 @@ package com.benton.izukijs.runtime.api
 
 import android.graphics.Bitmap
 import android.webkit.JavascriptInterface
+import com.benton.izukijs.service.CaptureHealth
 import com.benton.izukijs.ocr.OcrLineSynthesis
 import com.benton.izukijs.ocr.OcrMatcher
 import com.benton.izukijs.ocr.OcrProcessor
@@ -73,6 +74,8 @@ class OcrApi(
             }
             try {
                 val result = ocrProcessor.recognize(crop) ?: return null
+                val uniform = bitmap.config != Bitmap.Config.HARDWARE &&
+                    CaptureHealth.nearUniform(bitmap.width, bitmap.height, bitmap::getPixel)
                 val blocks = JSONArray()
                 result.blocks.forEach { block ->
                     blocks.put(
@@ -96,6 +99,7 @@ class OcrApi(
                     put("image", JSONObject().put("w", bitmap.width).put("h", bitmap.height))
                     if (!isFull(roi, bitmap)) put("region", roi.toJson())
                     put("blocks", blocks)
+                    put("frameUniform", uniform)
                     if (blocks.length() == 0) {
                         put("empty", true)
                         put("reason", EMPTY_REASON)
@@ -104,6 +108,7 @@ class OcrApi(
                     val suspicious = result.blocks.count { block -> block.suspicious }
                     logBus.debug(
                         "OCR 结构化识别 → ${result.blocks.size} 块（${bitmap.width}×${bitmap.height}）" +
+                            " roi=${roi.left},${roi.top},${roi.width}x${roi.height} uniform=$uniform" +
                             if (suspicious > 0) "，$suspicious 块坐标已裁剪" else "",
                     )
                     if (result.blocks.isEmpty()) logBus.warn("OCR 结构化识别：$EMPTY_REASON")
