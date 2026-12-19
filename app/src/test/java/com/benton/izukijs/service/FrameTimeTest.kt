@@ -3,8 +3,20 @@ package com.benton.izukijs.service
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.json.JSONObject
 
 class FrameTimeTest {
+    @Test
+    fun cacheMetadataSurvivesMissingProducerTime() {
+        for (age in listOf(0L, 1999L, 2000L, 12000L)) {
+            val json = FrameTime.put(JSONObject(), FrameTime.UNAVAILABLE, age)
+            assertEquals(age, json.getLong("frameCacheAgeMs"))
+            assertEquals(age >= 2000L, json.getBoolean("frameStale"))
+            assertEquals(false, json.has("frameWallMs"))
+        }
+        assertEquals(0, FrameTime.put(JSONObject(), FrameTime.UNAVAILABLE).length())
+    }
+
     private val wall = 1_797_000_000_000L
 
     @Test

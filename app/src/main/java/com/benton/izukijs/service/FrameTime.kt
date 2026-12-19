@@ -51,8 +51,14 @@ object FrameTime {
     fun stampNow(timestampNs: Long): Stamp? =
         stamp(timestampNs, System.nanoTime(), SystemClock.elapsedRealtimeNanos(), System.currentTimeMillis())
 
-    /** 在识别结果里写入 `frameMonoNs` / `frameAgeMs` / `frameWallMs` / `frameClock`；无效时什么都不写。 */
-    fun put(json: JSONObject, timestampNs: Long): JSONObject {
+    /** 在识别结果里写入 `frameMonoNs` / `frameAgeMs` / `frameWallMs` / `frameClock`；本地缓存时间独立提供。 */
+    fun put(json: JSONObject, timestampNs: Long, cacheAgeMs: Long? = null): JSONObject {
+        // 原始时间戳可能缺失或超过可信窗口，仍提供本地缓存的实际驻留时间。
+        if (cacheAgeMs != null) {
+            json.put("frameCacheAgeMs", cacheAgeMs)
+            json.put("frameStale", cacheAgeMs >= CaptureHealth.STALE_MS)
+        }
+        if (timestampNs <= 0L) return json
         val stamp = stampNow(timestampNs) ?: return json
         return json.apply {
             put("frameMonoNs", stamp.monoNs)

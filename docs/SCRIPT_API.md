@@ -814,6 +814,8 @@ while (true) {
 | `frameWallMs` | 这一帧对应的墙上时间（毫秒，与 `Date.now()` 同基准）。用它而不是「调用开始时刻」计算画面上看到的事情发生在什么时候 |
 | `frameAgeMs` | 结果返回时这一帧已经过去多少毫秒（1 位小数）。画面静止时复用缓存帧，这个值会变大，属正常 |
 | `frameMonoNs` | 原始帧时间戳（纳秒，单调时钟），排查用 |
+| `frameCacheAgeMs` | 结构化 OCR、指纹和批量找图复用缓存时，本地单调时钟测得的驻留毫秒数。即使没有可信采集时间也可提供 |
+| `frameStale` | 复用缓存时驻留时间是否达到 2000ms。静止页面也可进入此状态，操作前应复核 |
 | `frameClock` | 换算所用的时钟基准：`monotonic`（`System.nanoTime`）或 `elapsed`（`elapsedRealtime`） |
 
 - 来自 `Image.getTimestamp()`：帧被录屏缓冲区接收的时刻，不等于屏幕实际发光的时刻（可能差几毫秒）。

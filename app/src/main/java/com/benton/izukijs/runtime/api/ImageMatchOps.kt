@@ -267,7 +267,7 @@ internal class ImageMatchOps(
             JSONObject().apply {
                 put("ok", true)
                 put("seq", frame.seq)
-                FrameTime.put(this, frame.timestampNs)
+                FrameTime.put(this, frame.timestampNs, frame.cacheAgeMs)
                 put("elapsedMs", elapsedMs)
                 put("width", screen.width)
                 put("height", screen.height)

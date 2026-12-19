@@ -111,7 +111,7 @@ class DeviceApiBundle(
                 )
                 if (projected != null) {
                     val bitmap = projected.bitmap
-                    logBus.debug("捕获屏幕 ${bitmap.width}×${bitmap.height} → 持续录屏")
+                    logBus.debug("捕获屏幕 ${bitmap.width}×${bitmap.height} → 持续录屏 seq=${projected.seq} cacheMs=${projected.cacheAgeMs}")
                     return projected
                 }
                 PerfMetrics.count("capture.screen.fallback")
@@ -135,14 +135,16 @@ class DeviceApiBundle(
                 // 保留悬浮窗模式下可能退回隐藏重截，帧序号与帧时间取最后一次实际捕获的那一帧。
                 var seq = FrameSeqTracker.UNAVAILABLE
                 var ts = FrameTime.UNAVAILABLE
+                var cacheAgeMs: Long? = null
                 OverlayCoordinator.captureAvoidingOverlay(
                     screenSize = { mainDisplaySize(context) },
                 ) { forceFresh ->
                     val frame = captureMainFrame(fresh || forceFresh)
                     seq = frame?.seq ?: FrameSeqTracker.UNAVAILABLE
                     ts = frame?.timestampNs ?: FrameTime.UNAVAILABLE
+                    cacheAgeMs = frame?.cacheAgeMs
                     frame?.bitmap
-                }?.let { CapturedFrame(it, seq, ts) }
+                }?.let { CapturedFrame(it, seq, ts, cacheAgeMs) }
             }
             val rawCaptureProvider: (ScreenTarget, Long, Boolean) -> CapturedFrame? = { source, waitMs, fresh ->
                 val resolved = when (source) {

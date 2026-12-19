@@ -281,7 +281,7 @@ class ImageApi(
         }
         if (fast != null) {
             PerfMetrics.count(if (fast.fresh) "image.fingerprint.fresh" else "image.fingerprint.cached")
-            return fast.value?.apply { put("seq", fast.seq); FrameTime.put(this, fast.timestampNs) }?.toString()
+            return fast.value?.apply { put("seq", fast.seq); FrameTime.put(this, fast.timestampNs, fast.cacheAgeMs) }?.toString()
         }
         val frame = captureFrame() ?: run {
             logBus.warn("区域指纹失败：无法获取屏幕截图")
@@ -289,7 +289,7 @@ class ImageApi(
         }
         val screen = frame.bitmap
         return try {
-            fingerprintOn(screen, parsed)?.apply { put("seq", frame.seq); FrameTime.put(this, frame.timestampNs) }?.toString()
+            fingerprintOn(screen, parsed)?.apply { put("seq", frame.seq); FrameTime.put(this, frame.timestampNs, frame.cacheAgeMs) }?.toString()
         } catch (t: Throwable) {
             logBus.warn("区域指纹失败: ${t.message}")
             null
