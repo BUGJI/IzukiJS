@@ -391,6 +391,7 @@ object ConfigSections {
                 put("busyPolicy", c.busyPolicy.key)
                 put("perfBaseline", c.perfBaseline)
                 put("floatingWindowMode", c.floatingWindowMode.key)
+                put("overlayKeepVisible", c.overlayKeepVisible)
                 put("volumeKeyStopEnabled", c.volumeKeyStopEnabled)
                 put("volumeKeyStopKey", c.volumeKeyStopKey.key)
                 put("volumeKeyStopGesture", c.volumeKeyStopGesture.key)
@@ -415,6 +416,7 @@ object ConfigSections {
                 floatingWindowMode = FloatingWindowMode.fromKey(
                     o.optString("floatingWindowMode", base.floatingWindowMode.key),
                 ),
+                overlayKeepVisible = o.optBoolean("overlayKeepVisible", base.overlayKeepVisible),
                 volumeKeyStopEnabled = o.optBoolean(
                     "volumeKeyStopEnabled",
                     base.volumeKeyStopEnabled,

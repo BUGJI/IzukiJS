@@ -207,8 +207,8 @@ const sandbox = {
       calls.push(["images.findColorInRaw", screen, color, threshold]);
       return { x: 30, y: 40 };
     },
-    findImage(a, b, c) {
-      calls.push(["images.findImage.native", a, b, c]);
+    findImage(a, b, c, d) {
+      calls.push(["images.findImage.native", a, b, c, d]);
       return { x: 1, y: 2 };
     },
     findColor(a, b, c) {
@@ -499,6 +499,13 @@ assert.equal(sandbox.images.save(image, "/out.png"), true);
 assert.equal(sandbox.images.clip(image, 1, 2, 3, 4).path, "/cache/clip.png");
 assert.equal(sandbox.images.resize(image, 20, 10).path, "/cache/resize.png");
 assert.equal(sandbox.images.findImage("/tpl.png", 0.8).x, 1);
+// 原生写法的第 4 个参数 options 必须透传（preprocess:"color" 等）。
+calls.length = 0;
+const colorOptions = { preprocess: "color", color: "#FFFFFF" };
+sandbox.images.findImage("/tpl.png", 0.8, { x: 0, y: 0, width: 10, height: 10 }, colorOptions);
+const nativeCall = calls.find((c) => c[0] === "images.findImage.native");
+assert.ok(nativeCall, "findImage 原生写法应调用原生 findImage");
+assert.equal(nativeCall[4], colorOptions);
 assert.equal(sandbox.images.findColor("#ff0000", 4).x, 3);
 assert.equal(sandbox.requestScreenCapture(), true);
 let asyncGranted = null;

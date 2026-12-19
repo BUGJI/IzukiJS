@@ -12,6 +12,7 @@ import com.benton.izukijs.controller.root.RootManager
 import com.benton.izukijs.controller.shizuku.ShizukuManager
 import com.benton.izukijs.core.config.RuntimeLimits
 import com.benton.izukijs.core.log.LogBus
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import com.benton.izukijs.core.perf.PerfMetrics
 import com.benton.izukijs.core.runtime.RunControl
 import com.benton.izukijs.developer.DeveloperTuning
@@ -139,6 +140,7 @@ class AppContainer(
         core.appScope.launch {
             core.runtimeSettingsRepository.settings.collect {
                 PerfMetrics.setEnabled(it.perfBaseline)
+                OverlayCoordinator.keepVisible = it.overlayKeepVisible
             }
         }
         core.appScope.launch {

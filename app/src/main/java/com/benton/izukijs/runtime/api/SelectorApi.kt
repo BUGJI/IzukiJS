@@ -474,7 +474,7 @@ class SelectorApi(
             val rect = Rect()
             node.getBoundsInScreen(rect)
             controller()?.let { target ->
-                OverlayCoordinator.withoutOverlay {
+                OverlayCoordinator.withoutOverlayForTouch(rect.exactCenterX(), rect.exactCenterY()) {
                     target.click(rect.exactCenterX(), rect.exactCenterY())
                 }
             } ?: false
@@ -496,7 +496,7 @@ class SelectorApi(
             val rect = Rect()
             node.getBoundsInScreen(rect)
             controller()?.let { target ->
-                OverlayCoordinator.withoutOverlay {
+                OverlayCoordinator.withoutOverlayForTouch(rect.exactCenterX(), rect.exactCenterY()) {
                     target.longClick(
                         rect.exactCenterX(),
                         rect.exactCenterY(),

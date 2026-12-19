@@ -135,6 +135,12 @@ private fun FloatingWindowSettingsSection(ui: SettingsUiState, viewModel: Settin
         )
         Spacer(Modifier.height(SectionGap))
         SwitchRow(
+            label = stringResource(R.string.settings_overlay_keep_visible),
+            description = stringResource(R.string.settings_overlay_keep_visible_desc),
+            checked = ui.runtimeSettings.overlayKeepVisible,
+        ) { viewModel.saveRuntimeSettings(ui.runtimeSettings.copy(overlayKeepVisible = it)) }
+        Spacer(Modifier.height(SectionGap))
+        SwitchRow(
             label = stringResource(R.string.perm_floating_control),
             checked = floatingEnabled,
             onChange = { checked ->

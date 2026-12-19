@@ -147,7 +147,12 @@ class RecordingCaptureLoop(
             return null
         }
         val bitmap = runCatching {
-            OverlayCoordinator.withoutOverlay { captureProvider(fresh) }
+            // 保留悬浮窗模式下主屏截图自身会涂黑悬浮层，这里不再额外隐藏，避免录制时闪烁。
+            if (OverlayCoordinator.keepVisible) {
+                captureProvider(fresh)
+            } else {
+                OverlayCoordinator.withoutOverlay { captureProvider(fresh) }
+            }
         }.getOrElse {
             noteCaptureFailure(it.message)
             return null

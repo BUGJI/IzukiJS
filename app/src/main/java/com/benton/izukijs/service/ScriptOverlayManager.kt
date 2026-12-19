@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
@@ -19,6 +20,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.Switch
 import android.widget.TextView
+import com.benton.izukijs.core.overlay.OverlayBoundsTracker
 import com.benton.izukijs.core.overlay.OverlayCoordinator
 import org.json.JSONArray
 import org.json.JSONObject
@@ -227,11 +229,17 @@ object ScriptOverlayManager {
             override fun awaitHidden(timeoutMs: Long) {
                 OverlayCoordinator.awaitViewHidden(root, timeoutMs)
             }
+
+            override fun overlayBounds(): List<Rect> = boundsTracker.bounds()
         }
+
+        /** 「截图时保留悬浮窗」模式下提供窗口的屏幕范围；随根视图附着 / 分离自动更新。 */
+        private val boundsTracker = OverlayBoundsTracker(root)
         private var shown = false
 
         fun show() {
             buildContent(options.optJSONArray("content"))
+            boundsTracker.start()
             windowManager.addView(root, params)
             // 先标记已显示：后续 register 抛错时 close() 仍能移除窗口。
             shown = true
@@ -262,6 +270,7 @@ object ScriptOverlayManager {
             if (!shown) return
             shown = false
             OverlayCoordinator.unregister(listener)
+            boundsTracker.stop()
             runCatching { windowManager.removeView(root) }
         }
 

@@ -1,6 +1,7 @@
 package com.benton.izukijs.runtime.api
 
 import android.webkit.JavascriptInterface
+import com.benton.izukijs.core.overlay.OverlayCoordinator
 import com.benton.izukijs.service.ScriptOverlayManager
 
 /**
@@ -16,6 +17,13 @@ class FloatyApi(
 
     @JavascriptInterface
     fun available(): Boolean = ScriptOverlayManager.available()
+
+    /**
+     * 是否开启了「截图时保留悬浮窗（不闪烁）」：true 时截图中悬浮窗区域为黑色，
+     * 脚本应避免把窗口放在需要识别的区域上方。只读，由设置页控制。
+     */
+    @JavascriptInterface
+    fun keepVisibleOnCapture(): Boolean = OverlayCoordinator.keepVisible
 
     @JavascriptInterface
     fun showRaw(optionsJson: String): String =

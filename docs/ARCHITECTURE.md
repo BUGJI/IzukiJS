@@ -207,7 +207,8 @@ controllers.controllerFor(Capability.SHELL)
 
 - `captureProvider(source, waitMs)`：按 `ScreenTarget` 解析到主屏或虚拟屏；
 - 主屏截图优先 `ScreenCapture`（MediaProjection 持续录屏），失败才回退到控制后端；
-- 截图前后经 `OverlayCoordinator` 临时隐藏悬浮层，避免把悬浮窗截进画面；
+- 截图前后经 `OverlayCoordinator` 临时隐藏悬浮层，避免把悬浮窗截进画面（开启「截图时保留
+  悬浮窗」后改为按 `Listener.overlayBounds()` 在截图上涂黑悬浮层范围，触摸仅在命中悬浮层时隐藏）；
 - 截图观察点 `RecordingHooks` 供录制复用一个实例。
 
 虚拟屏：

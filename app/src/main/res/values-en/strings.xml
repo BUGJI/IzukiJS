@@ -49,6 +49,8 @@
     <string name="settings_floating_mode_off">Off</string>
     <string name="settings_floating_mode_collapsed">Collapsed</string>
     <string name="settings_floating_mode_expanded">Expanded</string>
+    <string name="settings_overlay_keep_visible">Keep overlays visible during capture (no flicker)</string>
+    <string name="settings_overlay_keep_visible_desc">When on, screenshots and taps no longer hide overlays temporarily: overlay areas are blacked out in screenshots so OCR / image search never reads overlay content, but the page content directly under an overlay cannot be recognized either; touches only hide overlays when they land on one. When off, overlays are hidden before every screenshot / touch (default; may flicker).</string>
     <string name="settings_floating_window_hint">Choosing Off closes the current overlay; you can still enable it manually on this page. Script keep-alive uses the run notification and is unaffected.</string>
     <string name="settings_perf_baseline">Performance baseline</string>
     <string name="settings_perf_baseline_desc">Records frame time, memory/GC, screenshots, image/color matching, OCR and log rendering metrics, reported every 30 seconds to the in-app log (prefixed with [perf]) and logcat. Read with adb logcat -s IzukiPerf.</string>

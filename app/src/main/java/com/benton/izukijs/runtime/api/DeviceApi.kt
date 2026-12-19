@@ -87,6 +87,25 @@ class DeviceApi(
     @JavascriptInterface
     fun androidVersion(): Int = Build.VERSION.SDK_INT
 
+    /** 系统字体缩放（设置 → 字体大小），1.0 为默认；文字识别 / 模板按字号匹配的脚本可据此校验环境。 */
+    @JavascriptInterface
+    fun fontScale(): Double {
+        // 不读 context.resources：选了 App 内语言时 IzukiApp 用启动时的配置包了一层 context，
+        // fontScale 会停在启动时的值。系统设置项是实时的；读不到再退回系统 Resources。
+        val raw = runCatching {
+            Settings.System.getFloat(
+                context.contentResolver,
+                Settings.System.FONT_SCALE,
+            )
+        }.getOrNull() ?: android.content.res.Resources.getSystem().configuration.fontScale
+        // float 转 double 会带出 1.149999976 这类尾数，脚本里直接比较 1.15 会失败。
+        return Math.round(raw * 1000.0) / 1000.0
+    }
+
+    /** 主屏像素密度（dpi），取自真实显示指标；虚拟屏激活时仍返回主屏的值。 */
+    @JavascriptInterface
+    fun densityDpi(): Int = realMetrics().densityDpi
+
     @JavascriptInterface
     fun batteryLevel(): Int {
         val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager

@@ -150,24 +150,70 @@
     var __regionJson = function (region) {
       return region == null ? "" : JSON.stringify(region);
     };
-    images.findImage = function (template, threshold, region) {
-      var raw = images.findImageRegionRaw(
-        template,
-        (threshold == null ? 0.8 : threshold),
-        __regionJson(region)
-      );
+    images.findImage = function (template, threshold, region, options) {
+      var thr = (threshold == null ? 0.8 : threshold);
+      // options 为空时沿用原接口，行为与旧版本完全一致。
+      var raw = options == null
+        ? images.findImageRegionRaw(template, thr, __regionJson(region))
+        : images.findImageExRaw(template, thr, __regionJson(region), JSON.stringify(options));
       if (!raw) return null;
       var p = raw.split(',');
       return { x: parseInt(p[0], 10), y: parseInt(p[1], 10), confidence: parseFloat(p[2]) };
     };
-    images.findAllImages = function (template, threshold, region, limit) {
-      var raw = images.findAllImagesRaw(
-        template,
-        (threshold == null ? 0.8 : threshold),
-        __regionJson(region),
-        (limit == null ? 20 : limit)
-      );
+    images.findAllImages = function (template, threshold, region, limit, options) {
+      var thr = (threshold == null ? 0.8 : threshold);
+      var max = (limit == null ? 20 : limit);
+      var raw = options == null
+        ? images.findAllImagesRaw(template, thr, __regionJson(region), max)
+        : images.findAllImagesExRaw(template, thr, __regionJson(region), max, JSON.stringify(options));
       try { return JSON.parse(raw); } catch (e) { return []; }
+    };
+    // 一次截图匹配多张模板；结果顺序与 items 一致，单项失败只影响该项。
+    // 原生层缺失或返回无法解析时给出 {ok:false}，不抛异常。
+    images.matchBatch = function (items, options) {
+      if (typeof images.matchBatchRaw !== 'function') return { ok: false, reason: 'UNSUPPORTED' };
+      var list = items == null ? [] : (Array.isArray(items) ? items : [items]);
+      var raw;
+      try {
+        raw = images.matchBatchRaw(JSON.stringify(list), options == null ? '' : JSON.stringify(options));
+      } catch (e) {
+        return { ok: false, reason: 'NATIVE_ERROR', message: String(e) };
+      }
+      if (!raw) return { ok: false, reason: 'EMPTY_RESULT' };
+      try { return JSON.parse(raw); } catch (e) { return { ok: false, reason: 'PARSE_FAILED' }; }
+    };
+    images.fingerprint = function (regions) {
+      if (regions == null) return null;
+      var list = Array.isArray(regions) ? regions : [regions];
+      var raw = images.fingerprintRaw(JSON.stringify(list));
+      if (!raw) return null;
+      try { return JSON.parse(raw); } catch (e) { return null; }
+    };
+    // 帧序号：仅持续录屏为截图来源时有效，否则返回 -1；旧版本原生层没有该方法时同样返回 -1。
+    images.frameSeq = function () {
+      if (typeof images.frameSeqRaw !== 'function') return -1;
+      var seq = images.frameSeqRaw();
+      return (typeof seq === 'number' && isFinite(seq)) ? seq : -1;
+    };
+    var __fingerprintHex = function (value) {
+      if (value != null && typeof value === 'object') value = value.hash;
+      if (typeof value !== 'string') return null;
+      var hex = value.replace(/^0x/i, '').toLowerCase();
+      return /^[0-9a-f]{16}$/.test(hex) ? hex : null;
+    };
+    var __popcount32 = function (v) {
+      v = v - ((v >>> 1) & 0x55555555);
+      v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+      return (((v + (v >>> 4)) & 0x0F0F0F0F) * 0x01010101) >>> 24;
+    };
+    // 64 位超出 JS 安全整数，拆成高低两个 32 位分别异或计数。
+    images.hammingDistance = function (a, b) {
+      var x = __fingerprintHex(a);
+      var y = __fingerprintHex(b);
+      if (x == null || y == null) return null;
+      var hi = (parseInt(x.substring(0, 8), 16) ^ parseInt(y.substring(0, 8), 16)) >>> 0;
+      var lo = (parseInt(x.substring(8), 16) ^ parseInt(y.substring(8), 16)) >>> 0;
+      return __popcount32(hi) + __popcount32(lo);
     };
     images.findColor = function (color, threshold, region) {
       var raw = images.findColorRegionRaw(
@@ -769,6 +815,16 @@
       return state.getOrRaw(key, String(fallback));
     };
     state.all = function () { return JSON.parse(state.allRaw()); };
+  }
+  // ---- 单调时钟 ----
+  // QuickJS 没有 performance；用 SystemClock.elapsedRealtimeNanos 提供 performance.now()，
+  // 不受改系统时间或自动校时影响，适合测量间隔和往返时延。已存在时不覆盖。
+  if (typeof global.performance === 'undefined' && typeof elapsedRealtimeMs === 'function') {
+    var __izukiPerfOrigin = elapsedRealtimeMs();
+    global.performance = {
+      timeOrigin: Date.now(),
+      now: function () { return elapsedRealtimeMs() - __izukiPerfOrigin; }
+    };
   }
   // ---- 停止 / 退出包装 ----
   // 停止脚本：Java 侧只设标志并尽快返回，绝不抛出 Java 异常（否则 QuickJS JNI 会 abort）。

@@ -39,10 +39,27 @@ class InputApi(
     /**
      * 触摸注入前先隐藏悬浮层，避免点击落在悬浮条上而非目标应用。
      *
-     * 输入打到虚拟屏时不会与主屏悬浮窗重叠，直接执行，避免无谓闪烁。
+     * 输入打到虚拟屏时不会与主屏悬浮窗重叠，直接执行，避免无谓闪烁。开启「截图时保留
+     * 悬浮窗」后，只有 [paths]（屏幕坐标折线）碰到悬浮窗时才隐藏。
      */
-    private fun <T> withoutOverlayOnMainDisplay(block: () -> T): T =
-        if (controllers.targetDisplayId != null) block() else OverlayCoordinator.withoutOverlay(block)
+    private fun <T> withoutOverlayOnMainDisplay(paths: List<FloatArray>, block: () -> T): T =
+        if (controllers.targetDisplayId != null) {
+            block()
+        } else {
+            OverlayCoordinator.withoutOverlayForTouch(paths, block)
+        }
+
+    private fun <T> withoutOverlayOnMainDisplay(x: Double, y: Double, block: () -> T): T =
+        withoutOverlayOnMainDisplay(listOf(floatArrayOf(x.toFloat(), y.toFloat())), block)
+
+    private fun List<GestureStroke>.touchPaths(): List<FloatArray> = map { stroke ->
+        FloatArray(stroke.points.size * 2).also { out ->
+            stroke.points.forEachIndexed { i, p ->
+                out[i * 2] = p.x
+                out[i * 2 + 1] = p.y
+            }
+        }
+    }
 
     /** 连续 back 次数；虚拟屏没有 launcher，连续返回后可能停在空白页，用于给出提示。 */
     private var consecutiveBacks = 0
@@ -66,7 +83,7 @@ class InputApi(
         consecutiveBacks = 0
         val controller = gestureController()
         val ok = controller?.let {
-            withoutOverlayOnMainDisplay { it.click(x.toFloat(), y.toFloat()) }
+            withoutOverlayOnMainDisplay(x, y) { it.click(x.toFloat(), y.toFloat()) }
         } ?: false
         logBus.debug("点击 (${x.toInt()}, ${y.toInt()})${controller.resultTag(ok)}")
         return ok
@@ -77,7 +94,9 @@ class InputApi(
         consecutiveBacks = 0
         val controller = mainDisplayController()
         val ok = controller?.let {
-            OverlayCoordinator.withoutOverlay { injectOnMainDisplay(it, x.toFloat(), y.toFloat()) }
+            OverlayCoordinator.withoutOverlayForTouch(x.toFloat(), y.toFloat()) {
+                injectOnMainDisplay(it, x.toFloat(), y.toFloat())
+            }
         } ?: false
         logBus.debug("点击主屏 (${x.toInt()}, ${y.toInt()})${controller.resultTag(ok)}")
         return ok
@@ -88,7 +107,7 @@ class InputApi(
         consecutiveBacks = 0
         val controller = gestureController()
         val ok = controller?.let {
-            withoutOverlayOnMainDisplay {
+            withoutOverlayOnMainDisplay(x, y) {
                 it.longClick(x.toFloat(), y.toFloat(), durationMillis.toLong())
             }
         } ?: false
@@ -103,7 +122,7 @@ class InputApi(
         consecutiveBacks = 0
         val controller = mainDisplayController()
         val ok = controller?.let {
-            OverlayCoordinator.withoutOverlay {
+            OverlayCoordinator.withoutOverlayForTouch(x.toFloat(), y.toFloat()) {
                 injectOnMainDisplay(it, x.toFloat(), y.toFloat(), durationMillis.toLong())
             }
         } ?: false
@@ -134,7 +153,9 @@ class InputApi(
         consecutiveBacks = 0
         val controller = gestureController()
         val ok = controller?.let {
-            withoutOverlayOnMainDisplay {
+            withoutOverlayOnMainDisplay(
+                listOf(floatArrayOf(x1.toFloat(), y1.toFloat(), x2.toFloat(), y2.toFloat())),
+            ) {
                 it.swipe(
                     x1.toFloat(),
                     y1.toFloat(),
@@ -177,7 +198,8 @@ class InputApi(
         // 成分段直线而失真。
         val preferred = gestureController()
         val capable = gestureCapableController(preferred)
-        val executed = withoutOverlayOnMainDisplay {
+        val touchPaths = strokes.touchPaths()
+        val executed = withoutOverlayOnMainDisplay(touchPaths) {
             if (preferred != null && preferred.supportsGesture() && preferred.gesture(strokes)) {
                 logBus.debug("$summary${preferred.resultTag(true)}")
                 true
@@ -194,7 +216,7 @@ class InputApi(
             logBus.debug("$summary → 无可用后端 ✗")
             return false
         }
-        val result = withoutOverlayOnMainDisplay { applyGestureFallback(fallback, strokes) }
+        val result = withoutOverlayOnMainDisplay(touchPaths) { applyGestureFallback(fallback, strokes) }
         val operations = "滑动 ${result.swipes} 次 / 点击 ${result.taps} 次 / 长按 ${result.holds} 次"
         if (result.droppedPoints > 0 || strokes.size > 1) {
             logBus.warn(

@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -30,6 +31,7 @@ import androidx.core.app.NotificationCompat
 import com.benton.izukijs.IzukiApp
 import com.benton.izukijs.R
 import com.benton.izukijs.core.navigation.AppRoutes
+import com.benton.izukijs.core.overlay.OverlayBoundsTracker
 import com.benton.izukijs.core.overlay.OverlayCoordinator
 import com.benton.izukijs.controller.NodeSnapshot
 import com.benton.izukijs.notification.NotificationIntents
@@ -77,7 +79,13 @@ class DebugOverlayService : Service() {
         override fun awaitHidden(timeoutMs: Long) {
             panel?.let { OverlayCoordinator.awaitViewHidden(it, timeoutMs) }
         }
+
+        override fun overlayBounds(): List<Rect> = boundsTracker?.bounds().orEmpty()
     }
+
+    /** 「截图时保留悬浮窗」模式下提供调试面板的屏幕范围。 */
+    @Volatile
+    private var boundsTracker: OverlayBoundsTracker? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -107,6 +115,8 @@ class DebugOverlayService : Service() {
     override fun onDestroy() {
         isActive = false
         OverlayCoordinator.unregister(overlayListener)
+        boundsTracker?.stop()
+        boundsTracker = null
         scope.cancel()
         removeBoxOverlay()
         panel?.let { runCatching { windowManager.removeView(it) } }
@@ -220,6 +230,7 @@ class DebugOverlayService : Service() {
         attachDrag(root, root.getChildAt(0) as View)
 
         panel = root
+        boundsTracker = OverlayBoundsTracker(root).also { it.start() }
         runCatching { windowManager.addView(root, params) }
     }
 

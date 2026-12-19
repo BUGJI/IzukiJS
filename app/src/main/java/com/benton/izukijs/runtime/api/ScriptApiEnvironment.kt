@@ -67,7 +67,14 @@ class ScriptApiEnvironment(
     }
 
     private val imageApiDelegate = lazy {
-        ImageApi(context, runBundle.screenshotProvider, logBus, runBundle.ocrProcessor)
+        ImageApi(
+            context,
+            runBundle.screenshotProvider,
+            logBus,
+            runBundle.ocrProcessor,
+            screenFrames = runBundle.screenFrames,
+            isExitRequested = { exitRequested() },
+        )
     }
     private val imageApi by imageApiDelegate
 

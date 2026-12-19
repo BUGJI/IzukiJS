@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.widget.Toast
 import com.benton.izukijs.core.log.LogBus
@@ -11,7 +12,7 @@ import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.virtualscreen.ScreenTarget
 
 /**
- * 全局 API：toast / log / sleep / exit / captureScreen。
+ * 全局 API：toast / log / sleep / exit / captureScreen / 单调时钟。
  * 通过 [com.quickjs.JSContext.appendJavascriptInterface] 直接挂到全局作用域。
  */
 class GlobalApi(
@@ -59,6 +60,13 @@ class GlobalApi(
         }
     }
 
+    /**
+     * 开机以来的单调毫秒数（含深睡眠，带小数），不受用户改时间或网络校时影响；
+     * prelude 用它实现 `performance.now()`，供脚本测量间隔和往返时延。
+     */
+    @JavascriptInterface
+    fun elapsedRealtimeMs(): Double = SystemClock.elapsedRealtimeNanos() / NANOS_PER_MILLI
+
     /** 供 prelude 的 sleep/exit 包装函数查询是否已请求停止。 */
     @JavascriptInterface
     fun shouldExit(): Boolean = isExitRequested()
@@ -85,6 +93,7 @@ class GlobalApi(
 
     private companion object {
         const val SLEEP_SLICE_MS = 40L
+        const val NANOS_PER_MILLI = 1_000_000.0
         val CAPTURE_WAIT_MS: Long get() = DeveloperTuning.current.captureWaitMs.toLong()
     }
 }

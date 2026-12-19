@@ -8,6 +8,11 @@ import android.webkit.JavascriptInterface
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
 import com.benton.izukijs.ocr.OcrProcessor
+import com.benton.izukijs.service.FrameTime
+import com.benton.izukijs.service.CapturedFrame
+import com.benton.izukijs.service.FrameSeqTracker
+import com.benton.izukijs.vision.FingerprintRegion
+import com.benton.izukijs.vision.RegionFingerprint
 import com.benton.izukijs.vision.VisionEngine
 import com.benton.izukijs.vision.VisionResult
 import com.benton.izukijs.vision.VisionSpec
@@ -32,11 +37,15 @@ class ImageApi(
     private val screenshotProvider: () -> Bitmap?,
     private val logBus: LogBus,
     ocrProcessor: OcrProcessor? = null,
+    /** 持续录屏零拷贝读帧 / 帧序号；缺省（或非持续录屏来源）时回退到 [screenshotProvider]。 */
+    private val screenFrames: ScreenFrames = ScreenFrames.NONE,
+    /** 脚本停止请求；`images.matchBatch` 在项与项之间检查。 */
+    private val isExitRequested: () -> Boolean = { false },
 ) : Closeable {
 
     private val visionEngineDelegate = lazy { VisionEngine(logBus, ocrProcessor) }
     private val visionEngine by visionEngineDelegate
-    private val matchOps by lazy { ImageMatchOps(screenshotProvider, logBus) }
+    private val matchOps by lazy { ImageMatchOps(screenshotProvider, logBus, isExitRequested) }
     private val colorOps by lazy { ImageColorOps(screenshotProvider, logBus) }
 
     /** 像素读取的最近一张图缓存；按路径与 mtime 校验，避免循环取点反复解码。 */
@@ -213,6 +222,152 @@ class ImageApi(
     @JavascriptInterface
     fun findImageInRaw(screenPath: String, templatePath: String, threshold: Double): String? =
         matchOps.findImageInRaw(screenPath, templatePath, threshold)
+
+    /** `images.findImage(..., options)` 的扩展入口；options 支持 preprocess（含 color）/ baseWidth / coarse。 */
+    @JavascriptInterface
+    fun findImageExRaw(
+        templatePath: String,
+        threshold: Double,
+        regionJson: String,
+        optionsJson: String,
+    ): String? = matchOps.findImageExRaw(templatePath, threshold, regionJson, optionsJson)
+
+    @JavascriptInterface
+    fun findAllImagesExRaw(
+        templatePath: String,
+        threshold: Double,
+        regionJson: String,
+        limit: Int,
+        optionsJson: String,
+    ): String = matchOps.findAllImagesExRaw(templatePath, threshold, regionJson, limit, optionsJson)
+
+    // ---- 区域指纹 ----
+
+    /**
+     * 对同一张截图上的多个区域计算 64 位指纹，供脚本判断「画面是否变化」以跳过 OCR / 找图。
+     *
+     * 只按行读取每个区域的 16 条采样行（`Bitmap.getPixels`），不复制整张位图、不依赖 OpenCV。
+     * 持续录屏为来源时走 [ScreenFrames.read] 零拷贝快路径（有新帧只转换一次，无新帧直接读缓存帧）；
+     * 否则回退常规截图。结果带 `seq` 帧序号（非持续录屏来源为 -1）。
+     * 任一区域无效时整体返回 null 并记录警告，避免脚本拿到错位的结果数组。
+     */
+    @JavascriptInterface
+    fun fingerprintRaw(regionsJson: String): String? {
+        val parsed = try {
+            val array = JSONArray(regionsJson)
+            List(array.length()) { index ->
+                val obj = array.getJSONObject(index)
+                IntArray(4).also {
+                    it[0] = obj.optInt("x", 0)
+                    it[1] = obj.optInt("y", 0)
+                    it[2] = obj.optInt("width", obj.optInt("w", 0))
+                    it[3] = obj.optInt("height", obj.optInt("h", 0))
+                }
+            }
+        } catch (t: Throwable) {
+            logBus.warn("区域指纹参数解析失败: ${t.message}")
+            return null
+        }
+        if (parsed.isEmpty()) {
+            logBus.warn("区域指纹失败：至少需要一个区域")
+            return null
+        }
+        // 快路径：持续录屏为来源时在缓存帧上就地读取采样行，不复制整帧。
+        val fast = try {
+            screenFrames.read { screen -> fingerprintOn(screen, parsed) }
+        } catch (t: Throwable) {
+            logBus.warn("区域指纹失败: ${t.message}")
+            return null
+        }
+        if (fast != null) {
+            PerfMetrics.count(if (fast.fresh) "image.fingerprint.fresh" else "image.fingerprint.cached")
+            return fast.value?.apply { put("seq", fast.seq); FrameTime.put(this, fast.timestampNs, fast.cacheAgeMs) }?.toString()
+        }
+        val frame = captureFrame() ?: run {
+            logBus.warn("区域指纹失败：无法获取屏幕截图")
+            return null
+        }
+        val screen = frame.bitmap
+        return try {
+            fingerprintOn(screen, parsed)?.apply { put("seq", frame.seq); FrameTime.put(this, frame.timestampNs, frame.cacheAgeMs) }?.toString()
+        } catch (t: Throwable) {
+            logBus.warn("区域指纹失败: ${t.message}")
+            null
+        } finally {
+            screen.recycle()
+        }
+    }
+
+    /**
+     * 带帧序号的一次截图：与 screenshotProvider 同源（经 OverlayCoordinator 隐藏悬浮层），
+     * 未注入帧入口时直接用 screenshotProvider，此时 seq 为 -1。调用方 recycle。
+     */
+    private fun captureFrame(): CapturedFrame? =
+        if (screenFrames === ScreenFrames.NONE) {
+            screenshot()?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
+        } else {
+            screenFrames.capture()
+        }
+
+    // ---- 批量找图 ----
+
+    /**
+     * `images.matchBatch(items, options)`：一次截图上匹配多张模板，返回 `{ok, seq, elapsedMs, width,
+     * height, results}` JSON；`options.path` 指定图片文件时不截图（seq 为 -1）。详见 [ImageMatchOps.matchBatchRaw]。
+     */
+    @JavascriptInterface
+    fun matchBatchRaw(itemsJson: String, optionsJson: String): String =
+        matchOps.matchBatchRaw(itemsJson, optionsJson, ::captureFrame)
+
+    /** 当前截图来源的帧序号；来源不是持续录屏时返回 -1。见 `images.frameSeq()`。 */
+    @JavascriptInterface
+    fun frameSeqRaw(): Double = screenFrames.frameSeq().toDouble()
+
+    /**
+     * 在 [screen] 上计算各区域指纹；只读访问，不 recycle、不保留引用（快路径下它是缓存帧）。
+     * 任一区域无效时返回 null。
+     */
+    private fun fingerprintOn(screen: Bitmap, parsed: List<IntArray>): JSONObject? {
+        val captured = System.currentTimeMillis()
+        val regions = ArrayList<FingerprintRegion>(parsed.size)
+        for ((index, raw) in parsed.withIndex()) {
+            val region = RegionFingerprint.validate(raw[0], raw[1], raw[2], raw[3], screen.width, screen.height)
+            if (region == null) {
+                logBus.warn(
+                    "区域指纹失败：第 ${index + 1} 个区域无效 (${raw[0]},${raw[1]} ${raw[2]}x${raw[3]})，" +
+                        "屏幕 ${screen.width}x${screen.height}",
+                )
+                return null
+            }
+            regions.add(region)
+        }
+        val buffer = IntArray(regions.maxOf { it.width })
+        val source = RegionFingerprint.RowSource { y, left, count, out ->
+            screen.getPixels(out, 0, count, left, y, count, 1)
+        }
+        val result = JSONArray()
+        PerfMetrics.measure("image.fingerprint") {
+            for (region in regions) {
+                val hash = RegionFingerprint.compute(source, region, buffer)
+                result.put(
+                    JSONObject().apply {
+                        put("x", region.x)
+                        put("y", region.y)
+                        put("width", region.width)
+                        put("height", region.height)
+                        put("hash", hash.hex)
+                        put("mean", Math.round(hash.mean * 100) / 100.0)
+                    },
+                )
+            }
+        }
+        return JSONObject().apply {
+            put("time", captured)
+            put("width", screen.width)
+            put("height", screen.height)
+            put("regions", result)
+        }
+    }
 
     // ---- 找色 ----
 

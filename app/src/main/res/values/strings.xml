@@ -49,6 +49,8 @@
     <string name="settings_floating_mode_off">不弹出</string>
     <string name="settings_floating_mode_collapsed">折叠显示</string>
     <string name="settings_floating_mode_expanded">展开显示</string>
+    <string name="settings_overlay_keep_visible">截图时保留悬浮窗（不闪烁）</string>
+    <string name="settings_overlay_keep_visible_desc">开启后截图与点击不再临时隐藏悬浮窗：截图中悬浮窗所在区域会被涂黑，OCR / 找图不会读到悬浮窗内容，但悬浮窗正下方的页面内容也无法识别；触摸只有落在悬浮窗上时才会临时隐藏。关闭时沿用默认行为（每次截图 / 触摸前隐藏，可能闪烁）。</string>
     <string name="settings_floating_window_hint">选择「不弹出」会关闭当前悬浮条；之后仍可在此页手动开启。脚本保活由运行通知负责，不受影响。</string>
     <string name="settings_perf_baseline">性能基线</string>
     <string name="settings_perf_baseline_desc">记录帧耗时、内存 / GC、截图、找图找色、OCR 与日志刷新等指标，每 30 秒输出一次到应用内日志（以 [perf] 开头）和 logcat；也可用 adb logcat -s IzukiPerf 查看。</string>

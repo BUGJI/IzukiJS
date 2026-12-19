@@ -2,10 +2,14 @@ package com.benton.izukijs.runtime.api
 
 import android.graphics.Bitmap
 import android.webkit.JavascriptInterface
+import com.benton.izukijs.service.CaptureHealth
 import com.benton.izukijs.ocr.OcrLineSynthesis
 import com.benton.izukijs.ocr.OcrMatcher
 import com.benton.izukijs.ocr.OcrProcessor
 import com.benton.izukijs.core.log.LogBus
+import com.benton.izukijs.service.FrameTime
+import com.benton.izukijs.service.CapturedFrame
+import com.benton.izukijs.service.FrameSeqTracker
 import com.benton.izukijs.vision.Box
 import com.benton.izukijs.vision.RectSpec
 import com.benton.izukijs.vision.RoiResolver
@@ -23,6 +27,11 @@ class OcrApi(
     private val ocrProcessor: OcrProcessor,
     private val screenshotProvider: () -> Bitmap?,
     private val logBus: LogBus,
+    /**
+     * 与 [screenshotProvider] 同源、附带帧序号的截图；结构化识别用它在结果里写 `frameSeq`。
+     * 为 null 时退回 [screenshotProvider]，结果不含 `frameSeq`。
+     */
+    private val taggedScreenshotProvider: (() -> CapturedFrame?)? = null,
 ) {
 
     /** 预热本地 OCR 客户端；不执行识别，供脚本启动时降低首次调用延迟。 */
@@ -51,18 +60,27 @@ class OcrApi(
      */
     @JavascriptInterface
     fun recognizeBlocksJson(): String? {
-        val bitmap = screenshot() ?: run {
+        val frame = taggedScreenshot() ?: run {
             logBus.warn("OCR 识别失败：无法获取屏幕截图")
             return null
         }
-        return recognizeBlocksJson(bitmap)
+        return recognizeBlocksJson(frame.bitmap, JSONObject(), frame.seq, frame.timestampNs, frame.cacheAgeMs)
     }
 
     /** 识别指定图像（调用方转移所有权，本方法负责 recycle）。供 MCP 按 target 识别虚拟屏。 */
     fun recognizeBlocksJson(source: Bitmap): String? = recognizeBlocksJson(source, JSONObject())
 
-    /** 带 ROI 的结构化识别；[source] 由本方法负责 recycle。 */
-    fun recognizeBlocksJson(source: Bitmap, options: JSONObject): String? {
+    /**
+     * 带 ROI 的结构化识别；[source] 由本方法负责 recycle。
+     * [frameSeq] >= 0 时（位图来自持续录屏）在结果里写入 `frameSeq`；[frameTimestampNs] 有效时写入帧时间字段。
+     */
+    fun recognizeBlocksJson(
+        source: Bitmap,
+        options: JSONObject,
+        frameSeq: Long = FrameSeqTracker.UNAVAILABLE,
+        frameTimestampNs: Long = FrameTime.UNAVAILABLE,
+        cacheAgeMs: Long? = null,
+    ): String? {
         val bitmap = source
         return try {
             val roi = resolveRois(options, bitmap.width, bitmap.height)?.firstOrNull() ?: return null
@@ -73,6 +91,8 @@ class OcrApi(
             }
             try {
                 val result = ocrProcessor.recognize(crop) ?: return null
+                val uniform = bitmap.config != Bitmap.Config.HARDWARE &&
+                    CaptureHealth.nearUniform(bitmap.width, bitmap.height, bitmap::getPixel)
                 val blocks = JSONArray()
                 result.blocks.forEach { block ->
                     blocks.put(
@@ -96,6 +116,9 @@ class OcrApi(
                     put("image", JSONObject().put("w", bitmap.width).put("h", bitmap.height))
                     if (!isFull(roi, bitmap)) put("region", roi.toJson())
                     put("blocks", blocks)
+                    put("frameUniform", uniform)
+                    if (frameSeq >= 0L) put("frameSeq", frameSeq)
+                    FrameTime.put(this, frameTimestampNs, cacheAgeMs)
                     if (blocks.length() == 0) {
                         put("empty", true)
                         put("reason", EMPTY_REASON)
@@ -104,6 +127,7 @@ class OcrApi(
                     val suspicious = result.blocks.count { block -> block.suspicious }
                     logBus.debug(
                         "OCR 结构化识别 → ${result.blocks.size} 块（${bitmap.width}×${bitmap.height}）" +
+                            " roi=${roi.left},${roi.top},${roi.width}x${roi.height} uniform=$uniform" +
                             if (suspicious > 0) "，$suspicious 块坐标已裁剪" else "",
                     )
                     if (result.blocks.isEmpty()) logBus.warn("OCR 结构化识别：$EMPTY_REASON")
@@ -162,14 +186,14 @@ class OcrApi(
     /** 带 ROI 的结构化识别。 */
     @JavascriptInterface
     fun recognizeBlocksJsonWithOptions(optionsJson: String): String? {
-        val bitmap = screenshot() ?: run {
+        val frame = taggedScreenshot() ?: run {
             logBus.warn("OCR 识别失败：无法获取屏幕截图")
             return null
         }
         val options = runCatching {
             if (optionsJson.isBlank()) JSONObject() else JSONObject(optionsJson)
         }.getOrDefault(JSONObject())
-        return recognizeBlocksJson(bitmap, options)
+        return recognizeBlocksJson(frame.bitmap, options, frame.seq, frame.timestampNs, frame.cacheAgeMs)
     }
 
     /**
@@ -180,18 +204,24 @@ class OcrApi(
      */
     @JavascriptInterface
     fun recognizeLinesJsonWithOptions(optionsJson: String): String? {
-        val bitmap = screenshot() ?: run {
+        val frame = taggedScreenshot() ?: run {
             logBus.warn("OCR 行识别失败：无法获取屏幕截图")
             return null
         }
         val options = runCatching {
             if (optionsJson.isBlank()) JSONObject() else JSONObject(optionsJson)
         }.getOrDefault(JSONObject())
-        return recognizeLinesJson(bitmap, options)
+        return recognizeLinesJson(frame.bitmap, options, frame.seq, frame.timestampNs, frame.cacheAgeMs)
     }
 
     /** 识别指定图像（调用方转移所有权，本方法负责 recycle）。供 MCP 按 target 识别虚拟屏。 */
-    fun recognizeLinesJson(source: Bitmap, options: JSONObject): String? {
+    fun recognizeLinesJson(
+        source: Bitmap,
+        options: JSONObject,
+        frameSeq: Long = FrameSeqTracker.UNAVAILABLE,
+        frameTimestampNs: Long = FrameTime.UNAVAILABLE,
+        cacheAgeMs: Long? = null,
+    ): String? {
         val bitmap = source
         return try {
             val roi = resolveRois(options, bitmap.width, bitmap.height)?.firstOrNull() ?: return null
@@ -230,6 +260,8 @@ class OcrApi(
                     put("image", JSONObject().put("w", bitmap.width).put("h", bitmap.height))
                     if (!isFull(roi, bitmap)) put("region", roi.toJson())
                     put("lines", array)
+                    if (frameSeq >= 0L) put("frameSeq", frameSeq)
+                    FrameTime.put(this, frameTimestampNs, cacheAgeMs)
                     if (array.length() == 0) {
                         put("empty", true)
                         put("reason", EMPTY_REASON)
@@ -326,6 +358,13 @@ class OcrApi(
     }
 
     private fun screenshot(): Bitmap? = screenshotProvider()
+
+    /** 优先取带帧序号的截图；未注入时用常规截图并标记序号不可用。 */
+    private fun taggedScreenshot(): CapturedFrame? {
+        val tagged = taggedScreenshotProvider
+            ?: return screenshot()?.let { CapturedFrame(it, FrameSeqTracker.UNAVAILABLE) }
+        return tagged()
+    }
 
     private fun String.preview(max: Int = 120): String =
         if (length <= max) this else take(max) + "…"
