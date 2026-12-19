@@ -2,6 +2,7 @@ package com.benton.izukijs.runtime.api
 
 import android.graphics.Bitmap
 import android.webkit.JavascriptInterface
+import com.benton.izukijs.service.CaptureHealth
 import com.benton.izukijs.ocr.OcrLineSynthesis
 import com.benton.izukijs.ocr.OcrMatcher
 import com.benton.izukijs.ocr.OcrProcessor
@@ -63,7 +64,7 @@ class OcrApi(
             logBus.warn("OCR 识别失败：无法获取屏幕截图")
             return null
         }
-        return recognizeBlocksJson(frame.bitmap, JSONObject(), frame.seq, frame.timestampNs)
+        return recognizeBlocksJson(frame.bitmap, JSONObject(), frame.seq, frame.timestampNs, frame.cacheAgeMs)
     }
 
     /** 识别指定图像（调用方转移所有权，本方法负责 recycle）。供 MCP 按 target 识别虚拟屏。 */
@@ -78,6 +79,7 @@ class OcrApi(
         options: JSONObject,
         frameSeq: Long = FrameSeqTracker.UNAVAILABLE,
         frameTimestampNs: Long = FrameTime.UNAVAILABLE,
+        cacheAgeMs: Long? = null,
     ): String? {
         val bitmap = source
         return try {
@@ -89,6 +91,8 @@ class OcrApi(
             }
             try {
                 val result = ocrProcessor.recognize(crop) ?: return null
+                val uniform = bitmap.config != Bitmap.Config.HARDWARE &&
+                    CaptureHealth.nearUniform(bitmap.width, bitmap.height, bitmap::getPixel)
                 val blocks = JSONArray()
                 result.blocks.forEach { block ->
                     blocks.put(
@@ -112,8 +116,9 @@ class OcrApi(
                     put("image", JSONObject().put("w", bitmap.width).put("h", bitmap.height))
                     if (!isFull(roi, bitmap)) put("region", roi.toJson())
                     put("blocks", blocks)
+                    put("frameUniform", uniform)
                     if (frameSeq >= 0L) put("frameSeq", frameSeq)
-                    FrameTime.put(this, frameTimestampNs)
+                    FrameTime.put(this, frameTimestampNs, cacheAgeMs)
                     if (blocks.length() == 0) {
                         put("empty", true)
                         put("reason", EMPTY_REASON)
@@ -122,6 +127,7 @@ class OcrApi(
                     val suspicious = result.blocks.count { block -> block.suspicious }
                     logBus.debug(
                         "OCR 结构化识别 → ${result.blocks.size} 块（${bitmap.width}×${bitmap.height}）" +
+                            " roi=${roi.left},${roi.top},${roi.width}x${roi.height} uniform=$uniform" +
                             if (suspicious > 0) "，$suspicious 块坐标已裁剪" else "",
                     )
                     if (result.blocks.isEmpty()) logBus.warn("OCR 结构化识别：$EMPTY_REASON")
@@ -187,7 +193,7 @@ class OcrApi(
         val options = runCatching {
             if (optionsJson.isBlank()) JSONObject() else JSONObject(optionsJson)
         }.getOrDefault(JSONObject())
-        return recognizeBlocksJson(frame.bitmap, options, frame.seq, frame.timestampNs)
+        return recognizeBlocksJson(frame.bitmap, options, frame.seq, frame.timestampNs, frame.cacheAgeMs)
     }
 
     /**
@@ -205,7 +211,7 @@ class OcrApi(
         val options = runCatching {
             if (optionsJson.isBlank()) JSONObject() else JSONObject(optionsJson)
         }.getOrDefault(JSONObject())
-        return recognizeLinesJson(frame.bitmap, options, frame.seq, frame.timestampNs)
+        return recognizeLinesJson(frame.bitmap, options, frame.seq, frame.timestampNs, frame.cacheAgeMs)
     }
 
     /** 识别指定图像（调用方转移所有权，本方法负责 recycle）。供 MCP 按 target 识别虚拟屏。 */
@@ -214,6 +220,7 @@ class OcrApi(
         options: JSONObject,
         frameSeq: Long = FrameSeqTracker.UNAVAILABLE,
         frameTimestampNs: Long = FrameTime.UNAVAILABLE,
+        cacheAgeMs: Long? = null,
     ): String? {
         val bitmap = source
         return try {
@@ -254,7 +261,7 @@ class OcrApi(
                     if (!isFull(roi, bitmap)) put("region", roi.toJson())
                     put("lines", array)
                     if (frameSeq >= 0L) put("frameSeq", frameSeq)
-                    FrameTime.put(this, frameTimestampNs)
+                    FrameTime.put(this, frameTimestampNs, cacheAgeMs)
                     if (array.length() == 0) {
                         put("empty", true)
                         put("reason", EMPTY_REASON)

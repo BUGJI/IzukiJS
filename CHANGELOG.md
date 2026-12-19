@@ -7,6 +7,8 @@
 
 ## [未发布]
 
+- 修复持续录屏取图失败后可能返回旧图的问题。结构化 OCR 增加画面均匀度提示。
+
 ### 新增
 
 - 找图扩展选项新增 `preprocess: "color"`：按目标色 `color` ± `colorTolerance`（默认 40，或用 `colorSim` 换算）

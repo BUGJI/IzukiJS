@@ -73,6 +73,7 @@ class ScreenCapture(private val logBus: LogBus) {
      * 只在 [captureLock] 内读写 / recycle，绝不交给会 recycle 的调用方。
      */
     private var lastFrame: Bitmap? = null
+    private val health = CaptureHealth()
 
     /** [lastFrame] 那一帧的 `Image.getTimestamp()`（纳秒）；没有或未知为 [FrameTime.UNAVAILABLE]。与 [lastFrame] 同锁读写。 */
     private var lastFrameTimestampNs: Long = FrameTime.UNAVAILABLE
@@ -195,10 +196,15 @@ class ScreenCapture(private val logBus: LogBus) {
                 AcquireResult.Unavailable -> null
                 is AcquireResult.NoNewFrame -> {
                     PerfMetrics.count("capture.screen.cached")
-                    val seq = seqTracker.seqFor(acquired.availableSnapshot)
-                    val ts = synchronized(captureLock) { lastFrameTimestampNs }
-                    // 复用缓存帧：帧时间仍是那一帧的，脚本据此知道画面有多旧
-                    cachedCopy()?.let { CapturedFrame(it, seq, ts) }
+                    synchronized(captureLock) {
+                        if (acquired.generation != geometryGeneration) return@synchronized null
+                        cachedCopy()?.let {
+                            CapturedFrame(
+                                it, seqTracker.seqFor(acquired.availableSnapshot), lastFrameTimestampNs,
+                                health.age(SystemClock.elapsedRealtime()),
+                            )
+                        }
+                    }
                 }
                 is AcquireResult.NewFrame -> {
                     val bitmap = acquired.bitmap
@@ -209,6 +215,7 @@ class ScreenCapture(private val logBus: LogBus) {
                             seqTracker.onAcquired()
                             // 调用方会 recycle 返回值，这里保留一份副本供静态画面兜底。
                             updateCache(bitmap)
+                            acceptedFrame()
                             lastFrameTimestampNs = acquired.timestampNs
                             seqTracker.seqFor(acquired.availableSnapshot)
                         }
@@ -243,7 +250,7 @@ class ScreenCapture(private val logBus: LogBus) {
                     PerfMetrics.count("capture.screen.cached")
                     synchronized(captureLock) {
                         val frame = lastFrame?.takeIf { !it.isRecycled }
-                        if (frame == null) {
+                        if (frame == null || acquired.generation != geometryGeneration) {
                             null
                         } else {
                             FrameRead(
@@ -251,6 +258,7 @@ class ScreenCapture(private val logBus: LogBus) {
                                 seq = seqTracker.seqFor(acquired.availableSnapshot),
                                 fresh = false,
                                 timestampNs = lastFrameTimestampNs,
+                                cacheAgeMs = health.age(SystemClock.elapsedRealtime()),
                             )
                         }
                     }
@@ -265,6 +273,7 @@ class ScreenCapture(private val logBus: LogBus) {
                             // 新帧直接成为缓存帧：只有缓存持有它，因此无需再复制。
                             lastFrame?.recycle()
                             lastFrame = bitmap
+                            acceptedFrame()
                             lastFrameTimestampNs = acquired.timestampNs
                             FrameRead(
                                 value = block(bitmap),
@@ -319,14 +328,35 @@ class ScreenCapture(private val logBus: LogBus) {
             PerfMetrics.count("capture.screen.rotating")
             return AcquireResult.Unavailable
         }
-        // 已有缓存时不再为等新帧阻塞：有新帧就取，没有就立刻返回上一帧。
+        // 缓存长时间未更新时才限频等一帧，正常静止页仍可使用。
         val waitForFirstFrame = synchronized(captureLock) { lastFrame == null }
         // 等待新帧的 retry-sleep 与位图转换都不在锁内，避免阻塞主线程的 stop()/resize()。
         val retries = if (waitForFirstFrame) DeveloperTuning.current.firstCaptureRetry else 1
         // 必须在取图前快照：取图后才到达的帧会让下一次序号不同，只会多处理、不会漏。
         val availableSnapshot = seqTracker.snapshotAvailable()
-        val image = acquireLatest(reader, retries, waitForNewFrame, waitTimeoutMs)
-            ?: return AcquireResult.NoNewFrame(availableSnapshot)
+        val image = try {
+            val first = acquireLatest(reader, retries, waitForNewFrame, waitTimeoutMs)
+            if (first == null && !waitForNewFrame && synchronized(captureLock) {
+                    lastFrame != null && health.shouldProbe(SystemClock.elapsedRealtime())
+                }
+            ) {
+                acquireLatest(reader, 1, true, FRESH_FRAME_RETRY_MS)
+            } else first
+        } catch (e: Exception) {
+            rejectCapture(reader, generation, e.javaClass.simpleName)
+            return AcquireResult.Unavailable
+        }
+        if (image == null) {
+            synchronized(captureLock) {
+                if (generation != geometryGeneration) return AcquireResult.Unavailable
+                val now = SystemClock.elapsedRealtime()
+                val age = health.age(now)
+                if (lastFrame != null && age != null && age >= CaptureHealth.STALE_MS && health.stale(now)) {
+                    logBus.warn("录屏暂未更新，缓存帧龄 ${age}ms，可能为静止画面")
+                }
+            }
+            return AcquireResult.NoNewFrame(availableSnapshot, generation)
+        }
         // 帧时间戳（纳秒，单调时钟），在 close 之前读；读不到按无效处理
         val timestampNs = runCatching { image.timestamp }.getOrDefault(FrameTime.UNAVAILABLE).takeIf { it > 0L }
             ?: FrameTime.UNAVAILABLE
@@ -341,14 +371,14 @@ class ScreenCapture(private val logBus: LogBus) {
         val bitmap = try {
             imageConverter.toBitmap(image)
         } catch (t: Throwable) {
-            PerfMetrics.count("capture.screen.error")
-            logBus.warn("屏幕帧转换失败：${t.message}")
-            null
+            rejectCapture(reader, generation, "convert:${t.javaClass.simpleName}")
+            return AcquireResult.Unavailable
         } finally {
             runCatching { image.close() }
         }
         return if (bitmap == null) {
-            AcquireResult.NoNewFrame(availableSnapshot)
+            rejectCapture(reader, generation, "empty_plane")
+            AcquireResult.Unavailable
         } else {
             AcquireResult.NewFrame(bitmap, generation, availableSnapshot, timestampNs)
         }
@@ -358,8 +388,8 @@ class ScreenCapture(private val logBus: LogBus) {
         /** 旋转 / 尺寸不符 / 无 reader：调用方返回 null 并回退。 */
         object Unavailable : AcquireResult
 
-        /** 没有新帧（或转换失败）：使用缓存帧。 */
-        class NoNewFrame(val availableSnapshot: Long) : AcquireResult
+        /** 正常无更新：使用缓存帧。 */
+        class NoNewFrame(val availableSnapshot: Long, val generation: Long) : AcquireResult
 
         /** 新帧已转换；所有权在调用方，尚未做 generation 校验。 */
         class NewFrame(
@@ -561,6 +591,24 @@ class ScreenCapture(private val logBus: LogBus) {
         }
     }
 
+    private fun rejectCapture(reader: ImageReader, generation: Long, reason: String) {
+        synchronized(captureLock) {
+            if (reader !== imageReader || generation != geometryGeneration) return
+            // 同时使仍在转换的旧帧失效，防止取图错误后的下一次读取重新命中旧缓存。
+            geometryGeneration++
+            lastFrame?.recycle()
+            lastFrame = null
+            lastFrameTimestampNs = FrameTime.UNAVAILABLE
+            seqTracker.onGeometryChanged()
+            PerfMetrics.count("capture.screen.error")
+            if (health.failed(SystemClock.elapsedRealtime())) logBus.warn("录屏取帧失败，缓存已清除 ($reason)")
+        }
+    }
+
+    private fun acceptedFrame() {
+        if (health.accepted(SystemClock.elapsedRealtime())) logBus.info("录屏已收到新帧")
+    }
+
     private fun acquireLatest(
         reader: ImageReader,
         retries: Int,
@@ -574,7 +622,7 @@ class ScreenCapture(private val logBus: LogBus) {
         }
         var attempt = 0
         while (true) {
-            val image = runCatching { reader.acquireLatestImage() }.getOrNull()
+            val image = reader.acquireLatestImage()
             if (image != null) return image
             if (deadline > 0L) {
                 if (SystemClock.elapsedRealtime() >= deadline) return null
@@ -628,7 +676,7 @@ class ScreenCapture(private val logBus: LogBus) {
 }
 
 /** [ScreenCapture.captureTagged] 的结果：调用方持有并负责 recycle [bitmap]。 */
-class CapturedFrame(val bitmap: Bitmap, val seq: Long, val timestampNs: Long = FrameTime.UNAVAILABLE)
+class CapturedFrame(val bitmap: Bitmap, val seq: Long, val timestampNs: Long = FrameTime.UNAVAILABLE, val cacheAgeMs: Long? = null)
 
 /** [ScreenCapture.readLatestFrame] 的结果；[fresh] 表示本次取到了新帧（而非缓存帧）。 */
-class FrameRead<T>(val value: T, val seq: Long, val fresh: Boolean, val timestampNs: Long = FrameTime.UNAVAILABLE)
+class FrameRead<T>(val value: T, val seq: Long, val fresh: Boolean, val timestampNs: Long = FrameTime.UNAVAILABLE, val cacheAgeMs: Long? = null)
