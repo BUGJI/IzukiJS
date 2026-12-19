@@ -20,6 +20,10 @@ enum class ControlMode(val displayName: String, val description: String) {
         displayName = "蓝牙 HID",
         description = "通过外部 HID 硬件（数位板）注入输入，等同真实硬件，最难被检测。"
     ),
+    USB_HID(
+        displayName = "USB HID",
+        description = "通过数据线连接的 USB HID 板（老 OTG 固件或通用 HID 固件）注入输入，等同真实硬件，不用配对。",
+    ),
     ROOT(
         displayName = "Root",
         description = "通过 Root 权限直接调用系统能力。"

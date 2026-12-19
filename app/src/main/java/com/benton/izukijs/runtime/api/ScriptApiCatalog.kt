@@ -71,7 +71,7 @@ object ScriptApiCatalog {
             name = "permissions",
             kind = Kind.NAMESPACE,
             suggestions = listOf(
-                "accessibility(", "shizuku(", "adb(", "root(", "hid(", "overlay(",
+                "accessibility(", "shizuku(", "adb(", "root(", "hid(", "usbOtg(", "overlay(",
                 "screenCapture(", "notifications(", "bluetooth(", "usageAccess(",
                 "notificationListener(", "manageStorage(", "localNetwork(", "exactAlarm(",
                 "installUnknownApps(", "appList(", "http(", "writeSettings(",

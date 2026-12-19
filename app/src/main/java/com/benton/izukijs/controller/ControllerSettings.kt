@@ -17,6 +17,8 @@ data class ControllerSettings(
     val capabilityPreferences: Map<Capability, ControlMode> = emptyMap(),
     /** 被停用的后端不参与能力协商（服务连接本身不受影响）。 */
     val disabledModes: Set<ControlMode> = emptySet(),
+    /** 已不用：USB 板连上即走 USB（2026-12-13 去掉「仅通过 USB HID 操作」开关）。保留字段只为兼容旧备份。 */
+    val usbOtgClick: Boolean = false,
 )
 
 /** SharedPreferences 持久化 + 内存缓存，作为控制偏好的唯一数据源。 */
@@ -49,6 +51,7 @@ class ControllerSettingsRepository(context: Context) : PrefsStateStore<Controlle
             operateMode = operate,
             capabilityPreferences = preferences,
             disabledModes = disabled,
+            usbOtgClick = prefs.getBoolean(KEY_USB_OTG_CLICK, false),
         )
     }
 
@@ -71,6 +74,7 @@ class ControllerSettingsRepository(context: Context) : PrefsStateStore<Controlle
             if (mode == null) editor.remove(key) else editor.putString(key, mode.name)
         }
         editor.putStringSet(KEY_DISABLED, value.disabledModes.map { it.name }.toSet())
+        editor.putBoolean(KEY_USB_OTG_CLICK, value.usbOtgClick)
     }
 
     private fun String.toControlMode(): ControlMode? =
@@ -82,6 +86,7 @@ class ControllerSettingsRepository(context: Context) : PrefsStateStore<Controlle
         const val KEY_READ = "read_mode"
         const val KEY_OPERATE = "operate_mode"
         const val KEY_DISABLED = "disabled_modes"
+        const val KEY_USB_OTG_CLICK = "usb_otg_click"
 
         fun capabilityKey(capability: Capability) = "cap_${capability.name}"
     }

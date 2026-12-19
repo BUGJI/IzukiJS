@@ -5,6 +5,7 @@ import android.view.KeyEvent
 import android.webkit.JavascriptInterface
 import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.DeviceController
+import com.benton.izukijs.controller.InputCancellation
 import com.benton.izukijs.controller.GesturePoint
 import com.benton.izukijs.controller.GestureStroke
 import com.benton.izukijs.controller.ImeStateProbe
@@ -70,6 +71,11 @@ class InputApi(
      */
     internal fun resetRunState() {
         consecutiveBacks = 0
+    }
+
+    /** 在脚本线程上调用：之后该线程发起的长动作（例如老 OTG 固件的 USB 长按 / 滑动）会在脚本停止时中途取消并抬起。 */
+    internal fun bindExitCheck(check: () -> Boolean) {
+        InputCancellation.bind(check)
     }
 
     @JavascriptInterface

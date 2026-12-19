@@ -10,16 +10,19 @@ import com.benton.izukijs.core.log.LogBus
 import kotlin.math.roundToInt
 
 /**
- * 蓝牙 HID 控制后端。手机作 HID 主机，通过外部数位板狗以绝对坐标注入输入。
+ * HID 控制后端。手机作 HID 主机，通过外部数位板狗以绝对坐标注入输入。
+ *
+ * 链路可以是蓝牙板（[HidGattClient]，注册为「蓝牙 HID」控制模式），也可以是
+ * USB 板（[UsbHidLink]，注册为「USB HID」控制模式）；两种板子固件输入层同源、协议 v3 相同。
  *
  * 能力：绝对坐标指针、单指手势、键盘、文本。无控件树/截图/Shell。
  */
 class HidController(
-    private val client: HidGattClient,
+    private val client: HidLink,
     private val logBus: LogBus,
+    /** 蓝牙板为 [ControlMode.HID]，USB 板（通用 HID 固件）为 [ControlMode.USB_HID]。 */
+    override val mode: ControlMode = ControlMode.HID,
 ) : DeviceController {
-
-    override val mode: ControlMode = ControlMode.HID
 
     private val cachedCapabilities: Set<Capability> = setOf(
         Capability.ABSOLUTE_POINTER,
@@ -64,19 +67,21 @@ class HidController(
     override fun pressKey(keyCode: Int): Boolean {
         val usage = keyUsage(keyCode)
         if (usage == null) return false
-        client.send(HidProtocol.key(usage, 0, true))
-        client.send(HidProtocol.key(usage, 0, false))
+        val link = client
+        link.send(HidProtocol.key(usage, 0, true))
+        link.send(HidProtocol.key(usage, 0, false))
         return true
     }
 
     override fun inputText(text: String): Boolean {
         val bytes = text.toByteArray(Charsets.UTF_8)
         if (bytes.isEmpty()) return true
+        val link = client
         var sent = false
         var offset = 0
         while (offset < bytes.size) {
             val end = alignToUtf8Boundary(bytes, minOf(offset + MAX_TEXT_CHUNK_BYTES, bytes.size))
-            if (!client.send(HidProtocol.text(bytes.copyOfRange(offset, end)))) return sent
+            if (!link.send(HidProtocol.text(bytes.copyOfRange(offset, end)))) return sent
             sent = true
             offset = end
         }
@@ -94,12 +99,13 @@ class HidController(
     override fun supportsGesture(): Boolean = client.supportsGesture()
 
     override fun gesture(strokes: List<GestureStroke>): Boolean {
-        if (!client.isReady || !client.supportsGesture()) return false
+        val link = client
+        if (!link.isReady || !link.supportsGesture()) return false
         var sent = false
         for (stroke in strokes) {
             for (frame in strokeToFrames(stroke)) {
                 logBus.debug("HID 手势帧: ${frame.toHex()}")
-                if (client.send(frame)) sent = true
+                if (link.send(frame)) sent = true
             }
         }
         return sent
@@ -165,9 +171,12 @@ class HidController(
         else -> null
     }
 
-    private companion object {
-        /** 单帧文本上限（字节）。预留 MTU 余量，同时避免协议 u16 长度回绕。 */
-        const val MAX_TEXT_CHUNK_BYTES = 512
+    internal companion object {
+        /**
+         * 单帧文本上限（字节）：两种固件都只收不超过 [HidProtocol.MAX_FRAME_BYTES] 的帧，
+         * CMD_TEXT 帧头占 3 字节。超过的帧会被板子整帧丢弃。
+         */
+        const val MAX_TEXT_CHUNK_BYTES = HidProtocol.MAX_FRAME_BYTES - 3
 
         const val HID_USAGE_A = 0x04
         const val HID_USAGE_1 = 0x1E

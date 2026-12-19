@@ -96,7 +96,7 @@ QuickJS 执行 JavaScript 脚本。整体不是严格 Clean Architecture，而�
 
 核心模型：
 
-- `model/ControlMode.kt`：`ACCESSIBILITY` / `SHIZUKU` / `ADB` / `HID` / `ROOT`。
+- `model/ControlMode.kt`：`ACCESSIBILITY` / `SHIZUKU` / `ADB` / `HID` / `USB_HID` / `ROOT`。
 - `model/Capability.kt`：`GESTURE`、`ABSOLUTE_POINTER`、`RELATIVE_POINTER`、`KEY`、`TEXT`、
   `SCREENSHOT`、`NODE_TREE`、`SHELL`、`GLOBAL_ACTION`、`ROOT`，并分为 `READ` / `OPERATE` 两组。
 - `controller/DeviceController.kt`：把能力拆成 `PointerController` / `GestureController` /
@@ -128,6 +128,7 @@ controllers.controllerFor(Capability.SHELL)
 | 无线调试 | `AdbManager` 监听连接状态 | 配对身份存在且连接成功 |
 | Root | `RootManager` 异步探测 `su` | `su` 可用 |
 | 蓝牙 HID | `HidManager` 监听 GATT 连接 | 设备已连接 |
+| USB HID | `UsbBoards` 监听两种 USB 板的会话：通用 HID 固件注册 `HidController(mode = USB_HID)`，老 OTG 固件注册 `UsbOtgController` | 会话已建立且手机已出现板子的触摸设备（老 OTG 固件还要求默认竖屏主屏） |
 
 能力矩阵、降级规则和按键 / 手势限制见 [CONTROL_MODES.md](CONTROL_MODES.md)。
 

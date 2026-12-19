@@ -36,6 +36,9 @@ object HidProtocol {
     /** CMD_GESTURE flags：一条新轨迹的首帧，固件据此先抬手清除残留触点。 */
     const val GESTURE_START = 0x02
 
+    /** 固件接受的最大控制帧（izuki_proto.h 的 IZUKI_MAX_FRAME），蓝牙和 USB 板相同。 */
+    const val MAX_FRAME_BYTES = 260
+
     /** 单帧最多轨迹点：1(cmd)+1(flags)+1(count)+6*n <= 260。 */
     const val MAX_GESTURE_POINTS = 42
 
@@ -152,6 +155,22 @@ object HidProtocol {
         val width = (data[2].toInt() and 0xFF) or ((data[3].toInt() and 0xFF) shl 8)
         val height = (data[4].toInt() and 0xFF) or ((data[5].toInt() and 0xFF) shl 8)
         return HandshakeAck(version, width, height)
+    }
+
+    /**
+     * 设备信息服务 Firmware Revision 的值（UTF-8，如 `1.0.0`）。去掉首尾空白和 NUL，
+     * 只接受短的数字 / 字母 / 点号版本串，其他返回 null。
+     */
+    fun parseFirmwareRevision(value: ByteArray): String? {
+        val text = runCatching { value.toString(Charsets.UTF_8) }.getOrNull()
+            ?.trim { it <= ' ' } ?: return null
+        return text.takeIf { it.length in 1..20 && it.all { c -> c.isLetterOrDigit() || c in ".-+" } }
+    }
+
+    /** 握手成功日志，例如 `HID 狗 v1.0.0，协议 v3，数位板 1080x2340`。 */
+    fun handshakeSummary(firmwareVersion: String?, ack: HandshakeAck): String {
+        val board = if (firmwareVersion != null) "HID 狗 v$firmwareVersion" else "HID 狗（版本未知）"
+        return "$board，协议 v${ack.version}，数位板 ${ack.width}x${ack.height}"
     }
 
     fun parseStatus(data: ByteArray): Status? {

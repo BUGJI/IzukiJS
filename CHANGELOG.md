@@ -7,9 +7,6 @@
 
 ## [未发布]
 
-- 修复持续录屏取图失败后可能返回旧图的问题。结构化 OCR 增加画面均匀度提示。
-- 修复屏幕截图带行填充时 RGBA 字节序错位、红蓝通道互换的问题。
-
 ### 新增
 
 - 找图扩展选项新增 `preprocess: "color"`：按目标色 `color` ± `colorTolerance`（默认 40，或用 `colorSim` 换算）
@@ -20,6 +17,25 @@
   可用 `options.path` 在图片文件上匹配。
 - 脚本新增 `device.fontScale()` 与 `device.densityDpi()`，便于脚本在启动时校验字体缩放和屏幕密度。
 - 脚本新增 `performance.now()`：基于 `SystemClock.elapsedRealtimeNanos` 的单调毫秒时钟，以脚本启动为 0，不受改系统时间或网络校时影响。
+- 脚本新增 `images.fingerprint(regions)` 与 `images.hammingDistance(a, b)`：一次截图为多个区域计算 64 位稀疏均值哈希，
+  画面未变化时可跳过 OCR / 找图。
+- `images.findImage` / `images.findAllImages` 新增可选 `options`：`preprocess`（raw / gray / binary）、`baseWidth`
+  （按短边比例缩放模板并缓存）与 `coarse`（0.75 倍粗搜后全尺寸复核）；不传时行为不变。
+- 脚本新增 `images.frameSeq()`：持续录屏帧序号（取帧计数 + `OnImageAvailable` 回调计数），不截图即可判断
+  「自上次处理以来是否有新帧」；非持续录屏来源返回 `-1`。`images.fingerprint` 结果新增 `seq`，
+  OCR 结构化结果（`recognizeBlocksJson` / `recognizeBlocks` / `lines`）在截图来自持续录屏时新增 `frameSeq`。
+- `images.fingerprint` 在持续录屏来源下改走零拷贝读帧：新帧只转换一次并直接作为缓存帧，无新帧时直接读缓存帧，
+  不再为每次调用复制整帧（1080×2400 约 10 MB/次）。
+- 找图拒绝预处理后为纯色（零方差）的模板：此前 `TM_CCOEFF_NORMED` 会让这类模板在任意位置得 1.0 而误命中；
+  现在 `findImage` 返回 `null` / `findAllImages` 返回 `[]` 并警告一次，`matchBatch` 该项返回 `TEMPLATE_CONSTANT`。
+- Auto.js 6 兼容模式下 `images.findImage(path, threshold, region, options)` 不再丢弃第 4 个参数 `options`。
+- 进程级模板缓存新增 128 MiB 字节上限（与条目数上限同时生效），大模板不再因条目数未满而长期驻留；
+  模板未缓存时先读图片头，放不进查找区域的模板不再解码进缓存。
+- `images.findImageInRaw` 与 `images.matchBatch({path})` 读取的图片文件改为反预乘 alpha 并视为不透明，
+  与模板解码规则一致；此前半透明像素被预乘变暗，图片与自身匹配也可能失败。
+- 蓝牙 HID：连接后读取板子的标准 Device Information 固件版本（GATT 0x2A26），在权限页
+  「蓝牙 HID」卡片标题后以灰字显示（如 `1.0.0`）；未连接或固件不支持时不显示。
+- 权限页「读取状态」「操作状态」后的状态块可点击，直接跳到对应的 Tab。
 - 新增 [docs/REMOTE_API.md](docs/REMOTE_API.md)：设备主动外连的远程控制协议契约，
   覆盖配对鉴权、控制 / 脚本 / 配置 / 文件 / 投屏接口、批量控制与安全模型。
 - 新增「设置 → 远程控制」基础框架：服务器地址 / 设备身份、授权预设、`wss` 长连接、
@@ -49,15 +65,17 @@
   enroll 短期令牌换取设备密钥，以及局域网 mDNS 发现控制器。高危 / 全量授权仍需本地
   勾选确认；网络切换时取消退避立即重连。
 - `RemoteLinkManager` 注册默认网络回调：网络断开关闭旧 socket，新网络可用时立即重连。
-- 脚本新增 `images.fingerprint(regions)` 与 `images.hammingDistance(a, b)`：一次截图为多个区域计算 64 位稀疏均值哈希，
-  画面未变化时可跳过 OCR / 找图。
-- `images.findImage` / `images.findAllImages` 新增可选 `options`：`preprocess`（raw / gray / binary）、`baseWidth`
-  （按短边比例缩放模板并缓存）与 `coarse`（0.75 倍粗搜后全尺寸复核）；不传时行为不变。
-- 脚本新增 `images.frameSeq()`：持续录屏帧序号（取帧计数 + `OnImageAvailable` 回调计数），不截图即可判断
-  「自上次处理以来是否有新帧」；非持续录屏来源返回 `-1`。`images.fingerprint` 结果新增 `seq`，
-  OCR 结构化结果（`recognizeBlocksJson` / `recognizeBlocks` / `lines`）在截图来自持续录屏时新增 `frameSeq`。
-- `images.fingerprint` 在持续录屏来源下改走零拷贝读帧：新帧只转换一次并直接作为缓存帧，无新帧时直接读缓存帧，
-  不再为每次调用复制整帧（1080×2400 约 10 MB/次）。
+- 「权限与能力 → 操作」在蓝牙 HID 下方新增 USB OTG 连接、授权和状态；「设置 → 控制后端」在操作优先级下方提供独立的「点击方式」及原生触屏自测。默认沿用操作优先级；选择仅 USB OTG 后坐标点击仅走 USB，
+  限亮屏的默认竖屏主屏，不回退其他后端；复杂手势和蓝牙 HID 不变。
+- 脚本新增 `permissions.usbOtg()` 查询实际可用性；普通 `click(x, y)` 的 USB 板端发送回执不等于 Android 已收到触摸。
+- USB OTG 协议 v2：板端新增单触点 `DOWN` / `MOVE` / `UP`（逐条回执、3 秒无指令或主机断开自动抬起），
+  握手时以 `IZUKI-CAPS` 声明能力，`TAP` 保持兼容。开启「仅 USB OTG」后 `longClick` / `swipe` 也仅走 USB：
+  单在途有界队列、约 40 ms 一步插值、失败即抬起；旧固件返回 `false` 并提示更新，不用点击模拟。
+- USB HID 长按由板子计时（固件 1.2.0 起）：20~3000 ms 的 `longClick` 发一条带时长的 `IZUKI-TAP`，
+  板子按住到时自己抬起，只需一次往返；握手时从 `IZUKI-INFO` 的 `hold=` 读取上限，更长的长按和旧固件
+  仍用 `DOWN` / 保活 `MOVE` / `UP`。
+- USB HID 运行日志新增「板端状态」：连接成功及点击 / 长按 / 滑动失败时读一次板端 `IZUKI-STATUS`
+  （固件 1.1.0 起），记录阶段、送达报告数、失败、看门狗抬起和丢弃输入计数。
 
 ### 变更
 
@@ -66,6 +84,7 @@
   `floaty` 窗口，而是在截图中把悬浮窗区域涂黑后再交给 OCR / 找图等，悬浮窗正下方内容
   无法识别；点击 / 滑动 / 手势只有命中悬浮窗时才临时隐藏。高频轮询脚本不再闪烁，也不再
   因隐藏 / 恢复产生额外画面帧。脚本可用 `floaty.keepVisibleOnCapture()` 只读查询。
+- USB HID：脚本停止导致的点击 / 长按等不到回执不再判定为断线、作废连接；确实无回执才按断线处理。
 - 远程控制页拆分为「概览 / 连接与配对 / 远程授权」三页：概览只保留连接状态、设备身份与
   入口；扫码 / 粘贴 / 局域网发现与手动 `wss` 地址、enroll 令牌集中到连接页，发布版对
   mDNS 发现的明文 `ws://` 直接标注并禁用；授权按能力分组、高危组默认折叠。
@@ -86,13 +105,8 @@
 
 ### 修复
 
-- 找图拒绝预处理后为纯色（零方差）的模板：此前 `TM_CCOEFF_NORMED` 会让这类模板在任意位置得 1.0 而误命中；
-  现在 `findImage` 返回 `null` / `findAllImages` 返回 `[]` 并警告一次，`matchBatch` 该项返回 `TEMPLATE_CONSTANT`。
-- Auto.js 6 兼容模式下 `images.findImage(path, threshold, region, options)` 不再丢弃第 4 个参数 `options`。
-- 进程级模板缓存新增 128 MiB 字节上限（与条目数上限同时生效），大模板不再因条目数未满而长期驻留；
-  模板未缓存时先读图片头，放不进查找区域的模板不再解码进缓存。
-- `images.findImageInRaw` 与 `images.matchBatch({path})` 读取的图片文件改为反预乘 alpha 并视为不透明，
-  与模板解码规则一致；此前半透明像素被预乘变暗，图片与自身匹配也可能失败。
+- 修复持续录屏取图失败后可能返回旧图的问题。结构化 OCR 增加画面均匀度提示。
+- 修复屏幕截图带行填充时 RGBA 字节序错位、红蓝通道互换的问题。
 - 远程连接在旧 socket 的 `onClosed` / `onFailure` 回调中增加 generation 校验，避免被
   服务器以 `4404` 取代的旧连接把已经建立的新连接置为 `desired=false` 并取消新投屏流。
 - ADB 配对页与远程连接页的端口 / 配对码 / enroll 令牌改用可保存状态，旋转或分屏重建后
@@ -101,6 +115,9 @@
   导致内置脚本永久缺失。
 - 脚本运行结束回调统一走同一处日志与异常保护，正常结束、回滚和取消排队不再各自维护
   一份重复逻辑。
+- 蓝牙 HID：蓝牙关闭时暂停后台自动重连，避免每三秒刷出等待重连日志；保留设备记忆、手动连接提示及蓝牙重新开启后的自动重连。
+
+- USB OTG：连接时仅对 CDC 控制和数据接口允许解除内核驱动占用，修复自动绑定 CDC ACM 的手机上接口申请失败；不接管 HID 触屏接口。新增不含设备标识或协议内容的分阶段连接日志。
 
 ## [1.2.7] - 2026-11-20
 

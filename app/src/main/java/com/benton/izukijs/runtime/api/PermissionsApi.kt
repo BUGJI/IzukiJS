@@ -41,6 +41,10 @@ class PermissionsApi(
     fun hid(): Boolean = ControlMode.HID in controllers.readyModes.value
 
     @JavascriptInterface
+    /** USB HID 板（老 OTG 固件或通用 HID 固件）是否已作为控制后端就绪（接口名沿用 usbOtg）。 */
+    fun usbOtg(): Boolean = ControlMode.USB_HID in controllers.readyModes.value
+
+    @JavascriptInterface
     fun overlay(): Boolean = SystemPermissionChecks.canDrawOverlays(context)
 
     @JavascriptInterface
@@ -116,12 +120,16 @@ class PermissionsApi(
         if (usesVirtualDisplay()) {
             controllers.controllerFor(Capability.GESTURE) != null
         } else {
-            ControlMode.ACCESSIBILITY in controllers.readyModes.value ||
-                ControlMode.SHIZUKU in controllers.readyModes.value ||
-                ControlMode.ADB in controllers.readyModes.value ||
-                ControlMode.ROOT in controllers.readyModes.value ||
-                ControlMode.HID in controllers.readyModes.value
+            existingInputReady()
         }
+
+    private fun existingInputReady(): Boolean =
+        ControlMode.ACCESSIBILITY in controllers.readyModes.value ||
+            ControlMode.SHIZUKU in controllers.readyModes.value ||
+            ControlMode.ADB in controllers.readyModes.value ||
+            ControlMode.ROOT in controllers.readyModes.value ||
+            ControlMode.HID in controllers.readyModes.value ||
+            ControlMode.USB_HID in controllers.readyModes.value
 
     /** 是否有截图来源（无障碍/Shizuku/无线调试/Root 或持续录屏；目标为虚拟屏时为虚拟屏帧源）。 */
     @JavascriptInterface
@@ -129,7 +137,7 @@ class PermissionsApi(
         if (usesVirtualDisplay()) {
             virtualScreen?.canCapture() == true
         } else {
-            screenCapture.isActive || canControl()
+            screenCapture.isActive || existingInputReady()
         }
 
     private fun usesVirtualDisplay(): Boolean =
@@ -143,6 +151,7 @@ class PermissionsApi(
         "adb" to adb(),
         "root" to root(),
         "hid" to hid(),
+        "usbotg" to usbOtg(),
         "overlay" to overlay(),
         "screenCapture" to screenCapture(),
         "notifications" to notifications(),

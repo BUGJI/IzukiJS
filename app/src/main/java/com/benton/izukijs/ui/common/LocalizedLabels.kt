@@ -20,6 +20,7 @@ fun ControlMode.localizedName(): String = stringResource(
         ControlMode.SHIZUKU -> R.string.control_shizuku
         ControlMode.ADB -> R.string.control_adb
         ControlMode.HID -> R.string.control_hid
+        ControlMode.USB_HID -> R.string.control_usb_hid
         ControlMode.ROOT -> R.string.control_root
     },
 )
