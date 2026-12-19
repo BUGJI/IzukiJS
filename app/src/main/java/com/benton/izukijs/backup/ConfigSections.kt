@@ -179,6 +179,7 @@ object ConfigSections {
             JSONObject().apply {
                 c.readMode?.let { put("readMode", it.name) }
                 c.operateMode?.let { put("operateMode", it.name) }
+                put("usbOtgClick", c.usbOtgClick)
                 put(
                     "capabilityPreferences",
                     JSONObject().apply {
@@ -219,6 +220,7 @@ object ConfigSections {
                 operateMode = operate,
                 capabilityPreferences = preferences,
                 disabledModes = disabled,
+                usbOtgClick = o.optBoolean("usbOtgClick", false),
             )
         },
     )

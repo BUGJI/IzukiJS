@@ -2,14 +2,19 @@ package com.benton.izukijs.ui.permission
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.benton.izukijs.R
 import com.benton.izukijs.controller.adb.AdbConnectionManager
+import com.benton.izukijs.controller.usb.UsbOtgStatus
+import com.benton.izukijs.ui.common.UsbOtgConnectionStatus
 
 @Composable
 internal fun ScreenCaptureCard(state: PermissionUiState, actions: PermissionActions) {
@@ -94,6 +99,40 @@ internal fun HidCard(state: PermissionUiState, actions: PermissionActions) {
                     null
                 },
             )
+        },
+    )
+}
+
+@Composable
+internal fun UsbOtgPermissionCard(state: PermissionUiState, actions: PermissionActions) {
+    val status = state.usbOtgStatus
+    val ready = status == UsbOtgStatus.READY
+    val info = PermissionInfo(
+        title = stringResource(R.string.ctrl_usb_otg_title),
+        description = stringResource(R.string.perm_usb_otg_description),
+        tip = stringResource(R.string.ctrl_usb_otg_description),
+    )
+    PermissionCard(
+        info = info,
+        status = stringResource(if (ready) R.string.common_ready else R.string.common_not_ready),
+        ready = ready,
+        onShowInfo = { actions.showInfo(info) },
+        titleSuffix = state.usbOtgFirmware?.takeIf { ready },
+        action = {
+            UsbOtgConnectionStatus(status)
+            Spacer(Modifier.height(8.dp))
+            when (status) {
+                UsbOtgStatus.DISCONNECTED, UsbOtgStatus.PERMISSION_REQUIRED, UsbOtgStatus.ERROR ->
+                    Button(onClick = actions.connectUsbOtg) { Text(stringResource(R.string.ctrl_usb_otg_connect)) }
+
+                UsbOtgStatus.PERMISSION_PENDING, UsbOtgStatus.CONNECTING ->
+                    OutlinedButton(onClick = actions.disconnectUsbOtg) { Text(stringResource(R.string.common_cancel)) }
+
+                UsbOtgStatus.READY ->
+                    OutlinedButton(onClick = actions.disconnectUsbOtg) { Text(stringResource(R.string.ctrl_usb_otg_disconnect)) }
+
+                UsbOtgStatus.UNSUPPORTED, UsbOtgStatus.MULTIPLE -> Unit
+            }
         },
     )
 }

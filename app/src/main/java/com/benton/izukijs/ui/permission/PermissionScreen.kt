@@ -96,6 +96,9 @@ fun PermissionScreen(
     val container = rememberAppContainer()
     val readyModes by container.controllerManager.effectiveReadyModes.collectAsStateWithLifecycle()
     val screenCaptureActive by container.screenCapture.active.collectAsStateWithLifecycle()
+    val usbBoards = container.control.usbBoards
+    val usbOtgStatus by usbBoards.status.collectAsStateWithLifecycle()
+    val usbOtgFirmware by usbBoards.firmwareVersion.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
     val snackbar = LocalSnackbarController.current
@@ -216,12 +219,16 @@ fun PermissionScreen(
 
     // 任一读取 / 操作后端就绪即视为该维度已授权。
     val readReady = screenCaptureActive || accessibilityReady || shizukuReady || adbReady || rootReady
-    val operateReady = hidReady || accessibilityReady || shizukuReady || adbReady || rootReady
+    // USB 板连上后注册为「USB HID」控制后端，和其他后端一样按就绪统计。
+    val usbOtgReady = ControlMode.USB_HID in readyModes
+    val operateReady = hidReady || usbOtgReady || accessibilityReady || shizukuReady || adbReady || rootReady
 
     val state = PermissionUiState(
         screenCaptureActive = screenCaptureActive,
         hidReady = hidReady,
         hidFirmware = hidFirmware,
+        usbOtgStatus = usbOtgStatus,
+        usbOtgFirmware = usbOtgFirmware,
         accessibilityReady = accessibilityReady,
         shizukuReady = shizukuReady,
         shizukuRunning = shizukuRunning,
@@ -261,6 +268,8 @@ fun PermissionScreen(
         },
         openHid = onOpenHid,
         revokeHid = { pendingRevoke = RevokeTarget.HID },
+        connectUsbOtg = usbBoards::connect,
+        disconnectUsbOtg = usbBoards::disconnect,
         openAccessibilitySettings = {
             openSystemSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         },
@@ -439,6 +448,8 @@ fun PermissionScreen(
 
                         PermissionGroup.OPERATE -> {
                             HidCard(state, actions)
+                            Spacer(Modifier.height(12.dp))
+                            UsbOtgPermissionCard(state, actions)
                             Spacer(Modifier.height(12.dp))
                             AccessibilityCard(state, actions)
                             Spacer(Modifier.height(12.dp))

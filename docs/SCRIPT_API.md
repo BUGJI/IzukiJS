@@ -87,6 +87,10 @@
 > 全局动作没有可靠命令，会返回 `false` 而不是猜测按键。
 >
 > 底层由控制模式提供：无障碍 / Shizuku / 无线调试 / Root / 蓝牙 HID。具体能力见「控制模式」。
+> [USB HID 板](CONTROL_MODES.md#usb-hid) 是一个普通控制后端，按操作优先级参与选择：
+> - 老 OTG 固件：点击 / 长按 / 滑动，仅亮屏且默认竖屏方向的主屏；`true` 只表示板端确认已发送 HID 报告，
+>   不证明 Android 收到了输入。长按 / 滑动需要板端声明协议 v2（DOWN / MOVE / UP），时长 0~60000 ms，旧固件返回 `false`。
+> - 通用 HID 固件：点击、长按、滑动、`gesture()`、`press()`、`input()`，行为与蓝牙 HID 相同（下发即返回 `true`，不等板子执行完）。
 >
 > Shell 后端的 `input text` 只要命令下发成功就返回 0，**不代表文字真的进入了输入框**。
 > 需要确认时用 `inputInfo()`；无障碍后端可直接判断可编辑焦点，虚拟屏则通过输入前后画面变化辅助判断。
@@ -936,6 +940,7 @@ var merged = ocr.dedupeLines(allLines.concat(page.lines), { window: 30 });
 | 方法 | 说明 |
 |---|---|
 | `permissions.accessibility()` / `permissions.shizuku()` / `permissions.adb()` / `permissions.root()` / `permissions.hid()` | 控制模式是否就绪 |
+| `permissions.usbOtg()` | 「USB HID」控制后端是否就绪（接口名沿用 usbOtg）：板子已连上、手机已出现它的触屏输入；老 OTG 固件还要求亮屏的默认竖屏主屏 |
 | `permissions.overlay()` | 悬浮窗权限 |
 | `permissions.screenCapture()` | 持续录屏是否开启 |
 | `permissions.notifications()` / `permissions.bluetooth()` | 通知总开关（含 Android 13+ 运行时权限）/ 蓝牙权限 |

@@ -36,6 +36,9 @@ object HidProtocol {
     /** CMD_GESTURE flags：一条新轨迹的首帧，固件据此先抬手清除残留触点。 */
     const val GESTURE_START = 0x02
 
+    /** 固件接受的最大控制帧（izuki_proto.h 的 IZUKI_MAX_FRAME），蓝牙和 USB 板相同。 */
+    const val MAX_FRAME_BYTES = 260
+
     /** 单帧最多轨迹点：1(cmd)+1(flags)+1(count)+6*n <= 260。 */
     const val MAX_GESTURE_POINTS = 42
 

@@ -402,6 +402,11 @@ private fun settingsSearchEntries(
         Icons.Filled.Gamepad,
     ) { onOpenCategory(SettingsCategory.CONTROL) },
     SettingsSearchEntry(
+        stringResource(R.string.ctrl_click_routing_title),
+        stringResource(R.string.ctrl_usb_otg_title),
+        Icons.Filled.Gamepad,
+    ) { onOpenCategory(SettingsCategory.CONTROL) },
+    SettingsSearchEntry(
         stringResource(R.string.ocr_section_title),
         "OCR 识别 在线 本地 recognition online local",
         Icons.Filled.Visibility,

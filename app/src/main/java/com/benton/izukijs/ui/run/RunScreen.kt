@@ -154,13 +154,14 @@ fun RunScreen(
     val adbReady = ControlMode.ADB in ui.readyModes
     val rootReady = ControlMode.ROOT in ui.readyModes
     val hidReady = ControlMode.HID in ui.readyModes
+    val usbHidReady = ControlMode.USB_HID in ui.readyModes
     val readReady = ui.screenCaptureActive || accessibilityReady || shizukuReady || adbReady || rootReady
-    val operateReady = hidReady || accessibilityReady || shizukuReady || adbReady || rootReady
+    val operateReady = hidReady || usbHidReady || accessibilityReady || shizukuReady || adbReady || rootReady
 
-    // 首页展示已授权的权限清单，按「屏幕录制 / 蓝牙 HID / 无障碍 / Shizuku / 无线调试 / Root」顺序拼接为一行。
     val grantedCapabilities = listOfNotNull(
         if (ui.screenCaptureActive) stringResource(R.string.run_capture_label) else null,
         if (hidReady) ControlMode.HID.localizedName() else null,
+        if (usbHidReady) ControlMode.USB_HID.localizedName() else null,
         if (accessibilityReady) ControlMode.ACCESSIBILITY.localizedName() else null,
         if (shizukuReady) ControlMode.SHIZUKU.localizedName() else null,
         if (adbReady) ControlMode.ADB.localizedName() else null,
