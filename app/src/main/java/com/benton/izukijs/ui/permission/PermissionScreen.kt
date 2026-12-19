@@ -105,6 +105,7 @@ fun PermissionScreen(
     val rootManager = container.rootManager
     val adbManager = container.adbManager
     val adbState by adbManager.state.collectAsStateWithLifecycle()
+    val hidFirmware by container.hidManager.client.firmwareVersion.collectAsStateWithLifecycle()
 
     val accessibilityReady = ControlMode.ACCESSIBILITY in readyModes
     val shizukuReady = ControlMode.SHIZUKU in readyModes
@@ -220,6 +221,7 @@ fun PermissionScreen(
     val state = PermissionUiState(
         screenCaptureActive = screenCaptureActive,
         hidReady = hidReady,
+        hidFirmware = hidFirmware,
         accessibilityReady = accessibilityReady,
         shizukuReady = shizukuReady,
         shizukuRunning = shizukuRunning,

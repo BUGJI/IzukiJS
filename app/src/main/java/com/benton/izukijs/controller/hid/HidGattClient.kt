@@ -57,6 +57,10 @@ class HidGattClient(
     private val _dongleResolution = MutableStateFlow<Pair<Int, Int>?>(null)
     val dongleResolution: StateFlow<Pair<Int, Int>?> = _dongleResolution.asStateFlow()
 
+    /** 已连接 HID 狗的固件版本（设备信息服务的 Firmware Revision）；未连接或旧固件为 null。 */
+    private val _firmwareVersion = MutableStateFlow<String?>(null)
+    val firmwareVersion: StateFlow<String?> = _firmwareVersion.asStateFlow()
+
     /** 固件协议版本（来自 HANDSHAKE_ACK）；未握手为 0。 */
     @Volatile
     private var _protocolVersion = 0
@@ -70,11 +74,16 @@ class HidGattClient(
     private var bluetoothGatt: BluetoothGatt? = null
     private var controlChar: BluetoothGattCharacteristic? = null
     private var eventChar: BluetoothGattCharacteristic? = null
+    private var firmwareChar: BluetoothGattCharacteristic? = null
 
     /** Android GATT 同时只允许一个操作在途；控制帧全部排队，逐个等回调再发，避免丢帧。 */
     private val pendingWrites = ArrayDeque<ByteArray>()
     private var writeInFlight = false
     private var cccdWriteInFlight = false
+
+    /** 正在读固件版本：占用 GATT 操作槽，期间不发写入；读完（或超时）后再握手。 */
+    private var readInFlight = false
+    private val versionReadTimeout = Runnable { finishVersionRead(null) }
 
     /** Event CCCD 是否已订阅成功（决定能否收到固件的 STATUS / HANDSHAKE_ACK）。 */
     @Volatile
@@ -459,15 +468,19 @@ class HidGattClient(
         bluetoothGatt = null
         controlChar = null
         eventChar = null
+        firmwareChar = null
         eventSubscribed = false
         servicesDiscovered = false
         discoveryInFlight = false
         _hidReady.value = false
         _protocolVersion = 0
+        _firmwareVersion.value = null
+        handler.removeCallbacks(versionReadTimeout)
         synchronized(pendingWrites) {
             pendingWrites.clear()
             writeInFlight = false
             cccdWriteInFlight = false
+            readInFlight = false
         }
     }
 
@@ -483,6 +496,7 @@ class HidGattClient(
                     _connectedAddress.value = gatt.device.address
                     _hidReady.value = false
                     _protocolVersion = 0
+                    _firmwareVersion.value = null
                     eventSubscribed = false
                     lastSubscribeTry = 0L
                     servicesDiscovered = false
@@ -490,10 +504,12 @@ class HidGattClient(
                     subscribeFailures = 0
                     handler.removeCallbacks(subscribeRunnable)
                     handler.removeCallbacks(subscribeTimeout)
+                    handler.removeCallbacks(versionReadTimeout)
                     synchronized(pendingWrites) {
                         pendingWrites.clear()
                         writeInFlight = false
                         cccdWriteInFlight = false
+                        readInFlight = false
                     }
                     logBus.info("HID 狗已连接，协商 MTU…")
                     // 先请求 MTU，服务发现放到 onMtuChanged 里，避免同时占用 GATT 操作槽。
@@ -541,6 +557,9 @@ class HidGattClient(
                 _state.value = HidConnectionState.ERROR
                 return
             }
+            // 设备信息服务的固件版本：1.0.0 之前的固件没有这个特征，为 null。
+            firmwareChar = gatt.getService(DEVICE_INFORMATION_SERVICE)
+                ?.getCharacteristic(FIRMWARE_REVISION_CHARACTERISTIC)
             servicesDiscovered = true
             _state.value = HidConnectionState.READY
             logBus.success("HID 狗已连接，订阅事件通道…")
@@ -581,6 +600,29 @@ class HidGattClient(
                 }
         }
 
+        @Deprecated("Deprecated in Java")
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) {
+            if (characteristic.uuid != FIRMWARE_REVISION_CHARACTERISTIC) return
+            @Suppress("DEPRECATION")
+            finishVersionRead(if (status == BluetoothGatt.GATT_SUCCESS) characteristic.value else null)
+            drainWrites()
+        }
+
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+            status: Int,
+        ) {
+            if (characteristic.uuid != FIRMWARE_REVISION_CHARACTERISTIC) return
+            finishVersionRead(if (status == BluetoothGatt.GATT_SUCCESS) value else null)
+            drainWrites()
+        }
+
         override fun onCharacteristicWrite(
             gatt: BluetoothGatt,
             characteristic: BluetoothGattCharacteristic,
@@ -602,8 +644,9 @@ class HidGattClient(
                     eventSubscribed = true
                     subscribeFailures = 0
                     logBus.info("HID 事件通道已订阅")
-                    // 订阅成功后再握手，确保 HANDSHAKE_ACK / STATUS 能被收到。
-                    send(HidProtocol.handshake())
+                    // 订阅成功后再握手，确保 HANDSHAKE_ACK / STATUS 能被收到；
+                    // 先读固件版本，好让握手日志带上版本号。
+                    readFirmwareThenHandshake(gatt)
                 } else {
                     logBus.warn("HID 事件订阅被拒: $status")
                     onSubscribeFailed()
@@ -619,7 +662,7 @@ class HidGattClient(
                 HidProtocol.parseHandshakeAck(data)?.let {
                     _protocolVersion = it.version
                     _dongleResolution.value = it.width to it.height
-                    logBus.info("HID 狗 v${it.version}，数位板 ${it.width}x${it.height}")
+                    logBus.info(HidProtocol.handshakeSummary(_firmwareVersion.value, it))
                 }
             }
 
@@ -664,7 +707,7 @@ class HidGattClient(
         if (!hasPermissions()) return
         val payload: ByteArray
         synchronized(pendingWrites) {
-            if (writeInFlight || cccdWriteInFlight) return
+            if (writeInFlight || cccdWriteInFlight || readInFlight) return
             writeInFlight = true
             payload = pendingWrites.pollFirst() ?: run {
                 writeInFlight = false
@@ -697,9 +740,51 @@ class HidGattClient(
         }
     }
 
+    /**
+     * 读固件版本后再握手。没有该特征、GATT 正忙或读请求被拒时直接握手；
+     * 读回调迟迟不来时 [VERSION_READ_TIMEOUT_MS] 后照常握手，版本读取不会卡住连接。
+     */
+    @SuppressLint("MissingPermission")
+    private fun readFirmwareThenHandshake(gatt: BluetoothGatt) {
+        val characteristic = firmwareChar
+        val started = characteristic != null && hasPermissions() && synchronized(pendingWrites) {
+            if (writeInFlight || cccdWriteInFlight || readInFlight) {
+                false
+            } else {
+                readInFlight = true
+                true
+            }
+        }
+        if (!started) {
+            send(HidProtocol.handshake())
+            return
+        }
+        handler.postDelayed(versionReadTimeout, VERSION_READ_TIMEOUT_MS)
+        val ok = runCatching { gatt.readCharacteristic(characteristic) }.getOrDefault(false)
+        if (!ok) finishVersionRead(null)
+    }
+
+    /** 读版本结束（成功、失败或超时）：只处理一次，记下版本并发送握手。 */
+    private fun finishVersionRead(value: ByteArray?) {
+        handler.removeCallbacks(versionReadTimeout)
+        val pending = synchronized(pendingWrites) {
+            val was = readInFlight
+            readInFlight = false
+            was
+        }
+        if (!pending) return
+        _firmwareVersion.value = value?.let(HidProtocol::parseFirmwareRevision)
+        send(HidProtocol.handshake())
+    }
+
     companion object {
         private val CLIENT_CHARACTERISTIC_CONFIG: UUID =
             UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        private val DEVICE_INFORMATION_SERVICE: UUID =
+            UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb")
+        private val FIRMWARE_REVISION_CHARACTERISTIC: UUID =
+            UUID.fromString("00002a26-0000-1000-8000-00805f9b34fb")
+        private const val VERSION_READ_TIMEOUT_MS = 1500L
         private const val RECONNECT_DELAY_MS = 2000L
         private const val CONNECT_TIMEOUT_MS = 15_000L
         private const val SUBSCRIBE_RETRY_MS = 2000L

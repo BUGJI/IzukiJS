@@ -8,6 +8,8 @@ import com.benton.izukijs.runtime.RuntimeSettings
 internal data class PermissionUiState(
     val screenCaptureActive: Boolean = false,
     val hidReady: Boolean = false,
+    /** 已连接 HID 狗上报的固件版本；未连接或旧固件为 null。 */
+    val hidFirmware: String? = null,
     val accessibilityReady: Boolean = false,
     val shizukuReady: Boolean = false,
     val shizukuRunning: Boolean = false,
