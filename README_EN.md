@@ -8,33 +8,57 @@
 
 An Android automation script runtime built with Kotlin / Jetpack Compose. Write scripts in
 JavaScript (QuickJS) and drive the device by combining multiple control backends —
-**Accessibility / Shizuku / Root / Bluetooth HID** — with built-in image matching, color finding,
-OCR and AI-Agent recovery.
+**Accessibility / Shizuku / Wireless debugging / Root / Bluetooth HID / USB HID** — with built-in
+image matching, color finding, OCR and AI-Agent recovery.
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/BUGJI/IzukiJS?sort=semver&label=Release)](https://github.com/BUGJI/IzukiJS/releases)
-[![Platform](https://img.shields.io/badge/Platform-Android%2028%2B-green.svg)]()
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple.svg)]()
+![Platform](https://img.shields.io/badge/Platform-Android%2028%2B-green.svg)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple.svg)
+
+[Features](#features) · [Getting Started](#getting-started) · [Documentation](#documentation) · [Feedback and Community](#feedback-and-community)
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/run.png" width="22%" alt="Run page" />
-  <img src="docs/images/editor.png" width="22%" alt="Script editor" />
-  <img src="docs/images/logs.png" width="22%" alt="Logs page" />
-  <!-- TODO: settings page was reorganized; this screenshot is an outdated placeholder -->
-  <img src="docs/images/settings.png" width="22%" alt="Settings page" />
+  <img src="docs/images/run.png" width="28%" alt="Run page" />
+  <img src="docs/images/editor.png" width="28%" alt="Script editor" />
+  <img src="docs/images/logs.png" width="28%" alt="Logs page" />
 </p>
 
 <p align="center">
-  <sub>Run status &amp; capabilities / Script editor / Leveled logs / Global settings</sub>
+  <sub>Run status &amp; capabilities / Script editor / Leveled logs</sub>
 </p>
 
 ## Features
 
+### Control & Input
+
 - **Multiple control backends with capability negotiation and fallback**: Accessibility, Shizuku,
-  Root and Bluetooth HID are unified behind a `Capability` abstraction; set a global or per-capability
-  priority and the runtime picks the backend that is actually available.
+  Wireless debugging, Root, Bluetooth HID and USB HID are unified behind a `Capability`
+  abstraction; set a global or per-capability priority and the runtime picks the backend that is
+  actually available.
+- **Hybrid control**: the recommended setup is "read the view tree via Accessibility + inject input
+  via HID / Shizuku / Wireless debugging" — each backend does what it does best.
+- **Bluetooth HID injection**: drives the device with real hardware events through an external HID
+  device (e.g. an ESP32 digitizer dongle, firmware at
+  [IzukiJS_HID](https://github.com/BUGJI/IzukiJS_HID)) for scenarios that need hardware-level input.
+- **USB HID injection**: connects a USB HID board running compatible firmware over a cable
+  (firmware at [IzukiJS_USB](https://github.com/jokezc/IzukiJS_USB)); supports both the legacy OTG
+  firmware and the generic HID firmware for taps / long-presses / swipes, with keys and text input
+  on the generic HID firmware.
+- **Continuous screen capture**: authorize once and keep it resident, providing unlimited screen
+  frames for capture / image matching / OCR and bypassing the Accessibility screenshot limits.
+- **Background virtual display & PiP**: run the target app on a virtual display created by a Shizuku
+  privileged process while the main screen stays usable; the resolution is configurable and pressing
+  Home on the Run page shrinks the preview into system picture-in-picture. The Run status page shows
+  the live preview and supports tap / long-press / swipe input. Scripts use it via
+  `// @need virtualscreen` and `virtualScreen.*`, with `target` / `capture` to explicitly switch
+  capture and input between the virtual and main displays. A script destroys the virtual display it
+  started by default; disable "Destroy after the script finishes" to keep it across scripts.
+
+### Scripting & Vision
+
 - **JavaScript script runtime**: based on QuickJS with an isolated runtime per script; exposes input
   and the `device` / `app` / `selector` / `shell` / `images` / `ocr` / `notify` / `push` / `fs` /
   `http` / `clipboard` / `permissions` / `sensors` / `storages` / `dialogs` / `ai` interfaces, with
@@ -50,58 +74,54 @@ OCR and AI-Agent recovery.
 - **Configurable script directory**: use the app-private directory by default or switch to shared
   storage; scripts and projects live under `scripts/` and `projects/`, with an optional copy of
   existing scripts (never overwriting same-name files) and no switching while a script is running.
-- **Hybrid control**: the recommended setup is "read the view tree via Accessibility + inject input
-  via HID/Shizuku" — each backend does what it does best.
 - **Vision**: OpenCV image / color / feature matching with a unified `images.recognize()`
   parameter model (ROI, green mask, HSV, ordering, And/Or chaining), local MLKit Chinese OCR or
   online OCR (Baidu / Google Vision / custom), with automatic fallback to local when online fails;
   optional ONNX Runtime local classification and YOLOv8/v11 object detection.
-- **Continuous screen capture**: authorize once and keep it resident, providing unlimited screen
-  frames for capture / image matching / OCR and bypassing the Accessibility screenshot limits.
-- **Background virtual display & PiP**: run the target app on a virtual display created by a Shizuku
-  privileged process while the main screen stays usable; the resolution is configurable and pressing
-  Home on the Run page shrinks the preview into system picture-in-picture. The Run status page shows
-  the live preview and supports tap / long-press / swipe input. Scripts use it via
-  `// @need virtualscreen` and `virtualScreen.*`, with `target` / `capture` to explicitly switch
-  capture and input between the virtual and main displays. A script destroys the virtual display it
-  started by default; disable "Destroy after the script finishes" to keep it across scripts.
 - **AI Agent recovery**: when a script gets stuck, hand the screen to an OpenAI-compatible model to
   observe and operate the device; native function calling is used when supported, otherwise it falls
   back to a prompt protocol.
+
+### Automation & Extensions
+
 - **MCP server**: exposes the device's screen-reading and control abilities to external AI clients
   (Claude Desktop / Cursor / Cline) over Model Context Protocol, with LAN / local-only listening,
   token auth and per-tool toggles; includes script execution, log reading, a screenshot resource
   and a redacted audit log.
-- **Bluetooth HID injection**: drives the device with real hardware events through an external HID
-  device (e.g. an ESP32 digitizer dongle, firmware at
-  [IzukiJS_HID](https://github.com/BUGJI/IzukiJS_HID)) for scenarios that need hardware-level input.
 - **Notification system**: scripts send with `push.send()`, and manual / scheduled / flow / MCP run
   results are notified automatically; supports local system notifications, Webhook, Bark, Telegram,
   ntfy, DingTalk group/enterprise robots, WeCom group robots, Feishu group robots, ServerChan,
   PushPlus and Gotify channels with level filtering. Failures only by default, and flows send one
   summary by default.
 - **System capability extensions**: opt-in notification listening (`notify.*` read / wait for new /
-  clear) and script progress notifications (`notify.progress`; Android 16+ supports segments,
-  points, colors and live updates, with automatic fallback on older versions), usage access
-  (`app.foreground()` and usage records), app list (`app.list()` to enumerate
-  installed apps), full file access (`fs.*` to read/write shared storage) and script network access
-  (`http.*`, off by default with an optional domain allowlist); scripts can hold a wake lock while
-  running (optionally waking the screen), and with Shizuku / Root they can auto-unlock a locked
-  device using swipe, PIN or a lock-screen recorded pattern / gesture. A Quick Settings tile can run a pinned
-  script with one tap.
+  clear / click / delete), Toast reading (`notify.toasts()`, via Accessibility), usage access
+  (`app.foreground()` and usage records), app list (`app.list()` to enumerate installed apps), full
+  file access (`fs.*` to read/write shared storage), script network access (`http.*`, off by
+  default with an optional domain allowlist) and modifying system settings.
+- **Runtime helpers & quick controls**: script progress notifications (`notify.progress`; Android
+  16+ supports segments, points, colors and live updates, with automatic fallback on older
+  versions); scripts can hold a wake lock while running (optionally waking the screen); with
+  Shizuku / Root they can auto-unlock a locked device using swipe, PIN or a lock-screen recorded
+  pattern / gesture (Wireless debugging offers a Shell fallback with lower reliability than
+  Shizuku); a Quick Settings tile can run a pinned script with one tap.
 - **Debugging & tools**: a layout inspector that generates selector code, a draggable debug overlay
   (layout / OCR coordinate overlay), a floating control bar, scheduled tasks (cron / charging /
   Wi-Fi / unlock triggers, condition filters, retries), the Quick Settings tile, per-file log
   storage with automatic cleanup; the editor supports API completion, tags, version history,
   run-from-cursor and variable/state inspection, plus run timeouts and dead-loop interruption.
+
+### Interface & Data
+
 - **Bilingual UI**: ships with Simplified Chinese and English, switching automatically with the
   system language.
 - **Config backup**: one-tap export / import of AI / OCR / control / screenshot / script network /
-  log / runtime / language / developer / MCP / tile / notification and editor preferences; sensitive keys are
-  encrypted with the Android Keystore. The exported file contains plaintext keys and excludes scripts and
-  recordings. Because the Keystore key cannot migrate across devices, system-level auto backup excludes configs
-  that contain ciphertext — **use the in-app export / import when switching devices**.
-- **Recording management**: view recording usage from Settings and delete one or clear all recordings.
+  log / runtime / language / developer / MCP / tile / notification and editor preferences; sensitive
+  keys are encrypted with the Android Keystore. The exported file contains plaintext keys and excludes
+  scripts and recordings. Because the Keystore key cannot migrate across devices, system-level auto
+  backup excludes configs that contain ciphertext — **use the in-app export / import when switching
+  devices**.
+- **Recording management**: view recording usage from Settings and delete one or clear all
+  recordings.
 
 ## Usage & Disclaimer
 
@@ -124,21 +144,24 @@ is welcome.
 
 ## Control Modes & Capabilities
 
-Accessibility / Shizuku / Wireless debugging / Root / Bluetooth HID are negotiated **per capability**,
-so they can be mixed (for example, read the view tree with Accessibility and inject input with
-HID / Shizuku / Wireless debugging).
+Accessibility / Shizuku / Wireless debugging / Root / Bluetooth HID / USB HID are negotiated
+**per capability**, so they can be mixed (for example, read the view tree with Accessibility and
+inject input with HID / Shizuku / Wireless debugging).
 
 The full capability matrix, authorization, risks and gesture / key limitations are maintained in
 [`docs/CONTROL_MODES.md`](docs/CONTROL_MODES.md) (Chinese).
 
 > Script-level `selector.*` view-tree reading is only supported by Accessibility; the
 > `uiautomator dump` fallback on Shizuku / Wireless debugging / Root is used by the AI Agent and MCP
-> only. Wireless debugging requires Android 11+ and provides Shell-level capabilities.
+> only. Wireless debugging requires Android 11+ and provides Shell-level capabilities; the
+> background virtual display and Shizuku privileged unlock still depend on Shizuku.
 
-Besides the control backends, the "Permissions & Capabilities" page offers switch-based read /
-operate helpers: notification listening (`notify.*`), usage access (`app.foreground()` and more),
-app list (`app.list()`) and full file access (`fs.*`), plus keep-awake / wake screen, automatic
-lock-screen unlock and the Quick Settings tile (see [`docs/TOOLS.md`](docs/TOOLS.md)).
+Besides the control backends, the "Permissions & Capabilities" page also centralizes notification
+permission, overlay, notification listening (`notify.*`), usage access (`app.foreground()` etc.),
+app list (`app.list()`), full file access (`fs.*`), Bluetooth, local network, exact alarms, install
+unknown apps, modify system settings and background keep-alive. Keep-awake / wake screen, automatic
+lock-screen unlock and the Quick Settings tile remain under "Settings" (see
+[`docs/TOOLS.md`](docs/TOOLS.md)).
 
 Scripts can query readiness with `permissions.*`; see [`docs/SCRIPT_API.md`](docs/SCRIPT_API.md).
 
@@ -160,8 +183,8 @@ To keep the download smaller, you can instead pick one per architecture from the
 | `izukijs-x86_64-release.apk` | Emulators / x86 tablets |
 
 If installs are blocked as "unknown source", allow that source in system settings. This app uses
-high-privilege features such as Accessibility / Shizuku / Root, so only install packages from a
-trusted source.
+high-privilege features such as Accessibility / Shizuku / Wireless debugging / Root, so only install
+packages from a trusted source.
 
 > `assembleRelease` fails when no release signing is configured; it never falls back to the debug
 > signature. Configure `keystore.properties` as described below to build a release yourself.
@@ -171,7 +194,7 @@ trusted source.
 #### Requirements
 
 - Android 9 (API 28) or above
-- Build: JDK 17 (required by Gradle; source compatibility level is Java 11), Android SDK
+- Build: JDK 17 (required by Gradle; source and target compatibility are Java 17), Android SDK
   (`compileSdk 37.1`), Android NDK `27.1.12297006` and CMake `3.22.1` (for the JNI shim that
   exposes QuickJS interrupt callbacks)
 
@@ -205,12 +228,21 @@ in-app updater.
      API30+ screenshots, basic gestures).
    - **Shizuku**: install and start Shizuku first, then authorize in the app (input injection,
      screenshots, Shell).
+   - **Wireless debugging**: Android 11+; enable Developer options → Wireless debugging; on
+     Android 17+ allow the local network permission first, then tap "Start pairing (notification
+     input)" and enter the pairing code shown by the system in the notification shade (no Shizuku
+     app required).
    - **Root**: detect Root and authorize through `su`.
-   - **Bluetooth HID**: scan for and connect an external HID dongle.
-   - **Extra capabilities** (switch-based): notification listening, usage access, app list, full
-     file access.
-   - Runtime timeout, keep-awake, Quick Settings tile, automatic unlock and floating window now
-     live under "Settings".
+   - **Bluetooth HID**: scan for and connect an external HID dongle (firmware at
+     [IzukiJS_HID](https://github.com/BUGJI/IzukiJS_HID)).
+   - **USB HID**: connect a compatible USB HID board to the phone over USB (USB host mode required;
+     firmware at [IzukiJS_USB](https://github.com/jokezc/IzukiJS_USB)), then tap "Connect USB" on the
+     "USB HID" card under "Permissions & Capabilities → Operate" and allow USB access.
+   - **Extra capabilities**: split into system permissions (notification permission, overlay,
+     Bluetooth, local network, exact alarms, install unknown apps, modify system settings,
+     background keep-alive) and script capabilities (app list, script network).
+   - Runtime timeout, keep-awake, Quick Settings tile and automatic unlock are configured under
+     "Settings"; notification permission and overlay can also be authorized on this page.
 
 2. For unlimited screenshots, authorize "Screen capture" once under "Permissions & Capabilities" and
    start it.
@@ -263,12 +295,14 @@ For the full API see [`docs/SCRIPT_API.md`](docs/SCRIPT_API.md).
 
 | Document | Contents |
 |---|---|
+| [`docs/AGENT_OVERVIEW.md`](docs/AGENT_OVERVIEW.md) | Feature and switch overview for AI Agents: UI layout, each switch and its effects |
 | [`docs/SCRIPT_API.md`](docs/SCRIPT_API.md) | Script API reference: global functions, input, selectors, image matching, OCR, AI, and more |
 | [`docs/LEGACY_COMPAT.md`](docs/LEGACY_COMPAT.md) | Migrating AutoX / AutoJs6 / Auto.js scripts: compatibility mode, supported surface and diagnostics CLI |
 | [`docs/TOOLS.md`](docs/TOOLS.md) | Tools and permissions: control modes, continuous capture, debug overlay, scheduled tasks, logs |
 | [`docs/CONTROL_MODES.md`](docs/CONTROL_MODES.md) | Capability matrix, authorization risks, gesture / key limitations |
-| [`docs/BLE_HID_PROTOCOL.md`](docs/BLE_HID_PROTOCOL.md) | Bluetooth HID control protocol: GATT services, frame format, coordinate mapping, connection flow |
+| [`docs/CAPABILITY_SECURITY.md`](docs/CAPABILITY_SECURITY.md) | Script capability risk levels, sensitive API mapping, runtime gates and revoke / deny semantics |
 | [`docs/MCP.md`](docs/MCP.md) | MCP server: enabling, client setup, tools and resources, security notes |
+| [`docs/BLE_HID_PROTOCOL.md`](docs/BLE_HID_PROTOCOL.md) | Bluetooth HID control protocol: GATT services, frame format, coordinate mapping, connection flow |
 
 ### Development & maintenance
 
@@ -277,7 +311,9 @@ For the full API see [`docs/SCRIPT_API.md`](docs/SCRIPT_API.md).
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Environment, build, tests, code style, commits and PRs |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, package responsibilities, script run chain, data and threading |
 | [`docs/EXTENDING.md`](docs/EXTENDING.md) | Adding a control backend, script API, MCP tool, or pipeline recognition / action |
+| [`docs/CAPABILITY_CONTRACT.md`](docs/CAPABILITY_CONTRACT.md) | Transport-agnostic control backend capability contract, discovery / failure semantics and conformance suite |
 | [`docs/TESTING.md`](docs/TESTING.md) | Test layers, current coverage, recording replay, device matrix |
+| [`docs/DEVICE_MATRIX.md`](docs/DEVICE_MATRIX.md) | Real-device compatibility matrix, scenario checklist, result template and minimum smoke flow |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | Versioning, signing, CI and release process |
 | [`docs/PERF.md`](docs/PERF.md) | Performance baseline: metrics, toggle, comparison scenarios, and adb usage |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release history |
@@ -294,11 +330,12 @@ app/src/main/java/com/benton/izukijs/
 │   ├── shizuku/        # Shizuku
 │   ├── root/           # Root
 │   ├── hid/            # Bluetooth HID (protocol / GATT client / controller)
+│   ├── usb/            # USB HID (compatible firmware at IzukiJS_USB)
 │   ├── record/         # Action recording / replay
 │   └── shell/          # Command backend
 ├── runtime/       # QuickJS runtime and script API bindings (runtime/api)
 ├── pipeline/      # MaaFramework-style declarative pipelines
-├── virtualscreen/ # Background virtual display
+├── virtualscreen/ # Background virtual display: settings, frames, preview and lifecycle
 ├── privileged/    # Shizuku UserService, AIDL, privileged display / unlock
 ├── ocr/           # Local MLKit / online OCR engines
 ├── vision/        # Unified recognition: template / color / feature / OCR postprocess / And-Or / ONNX
@@ -309,8 +346,11 @@ app/src/main/java/com/benton/izukijs/
 ├── notification/  # Local notifications and remote push channels
 ├── update/        # In-app updates
 ├── data/          # Script repository, history, env vars, editor settings
+├── developer/     # Developer options and runtime debug parameters
 ├── backup/        # Config export / import / reset
 ├── security/      # Key encryption
+├── di/            # Koin dependency injection and container modules
+├── i18n/          # Chinese / English localization and language switching
 ├── core/          # Logging, performance, network, permissions, storage
 ├── ui/            # Compose UI (run / scripts / editor / settings / ...)
 └── model/         # ControlMode / Capability, etc.
@@ -318,6 +358,9 @@ app/src/main/java/com/benton/izukijs/
 app/src/main/cpp/  # JNI shim for QuickJS interrupt callbacks
 app/src/main/assets/runtime/prelude.js  # Script facade layer
 ```
+
+The repository root also contains `tools/autojs-compat/` (Auto.js migration diagnostics CLI) and
+`scripts/` (version and documentation check scripts).
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for package responsibilities, key chains and
 persistence locations (Chinese).
@@ -344,6 +387,13 @@ persistence locations (Chinese).
 - **Lock-screen credentials**: automatic-unlock PINs and lock-screen recordings are encrypted with
   Android Keystore, stored only on-device, never written to logs, and excluded from system backup
   and config export.
+
+## Feedback and Community
+
+- Found a bug or have a feature request? Open an [issue](https://github.com/BUGJI/IzukiJS/issues).
+- Join the QQ group [1081037168](https://qm.qq.com/q/88YNoznH5m) for discussion.
+- Want to contribute? Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) and
+  [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## License
 
