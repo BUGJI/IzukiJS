@@ -1,7 +1,7 @@
 package com.benton.izukijs.mcp.core
 
-import android.util.Base64
 import java.security.SecureRandom
+import java.util.Base64
 
 /** MCP 服务监听地址范围。 */
 enum class McpBindMode(val displayName: String) {
@@ -60,7 +60,7 @@ data class McpConfig(
         fun newToken(): String {
             val bytes = ByteArray(24)
             SecureRandom().nextBytes(bytes)
-            return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         }
     }
 }

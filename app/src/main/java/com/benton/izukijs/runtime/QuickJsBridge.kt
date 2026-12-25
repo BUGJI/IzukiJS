@@ -21,25 +21,39 @@ import java.lang.reflect.Method
  */
 internal class QuickJsBridge(private val logBus: LogBus? = null) {
 
+    /** 每次 JS→Kotlin 调用前的可信边界闸门；返回 false 时直接跳过目标方法。 */
+    fun interface JsCallGuard {
+        fun allow(methodName: String): Boolean
+    }
+
     /** 注册到全局作用域（GlobalApi / InputApi）。 */
-    fun appendGlobal(context: JSContext, target: Any) {
-        register(context, target)
+    fun appendGlobal(context: JSContext, target: Any, guard: JsCallGuard? = null) {
+        register(context, target, guard)
     }
 
     /** 注册到命名空间，例如 `device`、`ocr`、`notify`。 */
-    fun addNamespace(context: JSContext, target: Any, name: String) {
+    fun addNamespace(
+        context: JSContext,
+        target: Any,
+        name: String,
+        guard: JsCallGuard? = null,
+    ) {
         val namespace = JSObject(context)
-        register(namespace, target)
+        register(namespace, target, guard)
         context.set(name, namespace)
     }
 
-    private fun register(target: JSObject, obj: Any) {
+    private fun register(target: JSObject, obj: Any, guard: JsCallGuard?) {
         obj.javaClass.methods.forEach { method ->
             if (method.getAnnotation(JavascriptInterface::class.java) == null) return@forEach
             val name = method.name
             if (method.returnType == Void.TYPE) {
                 target.registerJavaMethod(
                     JavaVoidCallback { _, args ->
+                        if (guard?.allow(name) == false) {
+                            logBus?.warn("JS 调用 $name 被能力策略拒绝")
+                            return@JavaVoidCallback
+                        }
                         invoke(method, obj, args)
                     },
                     name,
@@ -47,6 +61,10 @@ internal class QuickJsBridge(private val logBus: LogBus? = null) {
             } else {
                 target.registerJavaMethod(
                     JavaCallback { _, args ->
+                        if (guard?.allow(name) == false) {
+                            logBus?.warn("JS 调用 $name 被能力策略拒绝")
+                            return@JavaCallback null
+                        }
                         invoke(method, obj, args)
                     },
                     name,

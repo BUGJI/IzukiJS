@@ -119,6 +119,30 @@ controllers.controllerFor(Capability.SHELL)
 `targetDisplayId != null`（虚拟屏激活）时，还要求 `supportsDisplayTarget()`，避免无障碍 / HID
 把输入打到主屏。
 
+### 控制器编排状态机
+
+`BackendLifecycleState` 把每个后端显式表示为 `UNREGISTERED` / `NOT_READY` / `READY` /
+`DISABLED`。转换由 `ControllerManager` 的显式操作驱动，全部在内部锁内递增版本号：
+
+| 事件 | 转换 / 行为 |
+|---|---|
+| `register(controller)` | 同 mode 替换旧实例并排到末尾；刷新就绪集合 |
+| `unregister(controller/mode)` | 幂等移除；不存在时无转换 |
+| 权限 / 服务丢失（`isReady() == false`） | `refresh()` 重新发布快照；选择自动回退其它就绪后端 |
+| 重新授权 / 重连（`isReady() == true`） | `refresh()` 恢复就绪；按偏好与注册顺序重新可选 |
+| `setDisabledModes` | 只影响协商（`effectiveReadyModes` 与 `isDisabled`），保留注册与连接；注册连接事件可能触发 `register` 替换或不触发则重新启用后恢复可用 |
+| 偏好 / `readMode` / `operateMode` / `targetDisplayId` | 下次选择按新快照生效，不修改就绪集合 |
+| `shutdown()` | 清空注册并发布空就绪集合（幂等）；保留偏好配置 |
+
+- 就绪探测（可能触发 Shizuku / HID IPC）在锁外执行；发布前校验版本号，过期的 `refresh()`
+  结果被丢弃并重试，避免并发注册 / 停用时发布旧快照。
+- 一次 `controllerFor` / `controllerForMain` / `diagnose` 读取一致性快照；`diagnose()`
+  返回 `SelectionDiagnostics`，列出选中模式与每个被跳过后端的原因
+  （`DISABLED` / `NOT_READY` / `CAPABILITY_MISSING` / `DISPLAY_TARGET_UNSUPPORTED`），
+  供日志与测试解释「为什么选了 / 没选某个后端」。
+- 能力模型与选择机制解耦：`Capability` 不依赖 `ControlMode`，契约见
+  [CAPABILITY_CONTRACT.md](CAPABILITY_CONTRACT.md)。
+
 后端的注册时机：
 
 | 后端 | 注册者 | 就绪条件 |
@@ -184,15 +208,24 @@ controllers.controllerFor(Capability.SHELL)
 
 - `runtime/JsEngine.kt`：每个脚本一个 `QuickJS` runtime + context；安装中断回调、
   加载 `prelude.js`、执行脚本源码，并由看门狗线程处理运行超时。
+- 执行生命周期由 `runtime/JsLifecycle.kt` 显式管理：
+  `NEW → RUNNING → STOPPING → FINISHED → CLOSED`
+  - 启动前收到停止请求时 `begin()` 返回 false，直接跳过执行；
+  - 成功 / 异常 / 超时 / 停止都进入 `FINISHED`，之后的 JS→Kotlin 回调一律丢弃；
+  - `close()` 幂等，清理顺序固定为：封口生命周期 → 停看门狗 → 关闭 API 环境（录制 /
+    传感器 / 图片缓存）→ 卸载中断垫片 → 关闭 context → 关闭 runtime；
+  - 取消发生在阻塞 native 调用中时，停止标志立即置位，native 返回后 QuickJS 在中断点
+    退出，不跨线程关闭正在执行的 QuickJS。
 - `runtime/QuickJsInterrupt.kt` + `cpp/izuki_quickjs_shim.cpp`：让纯计算死循环也能被停止。
   原生库不可用时退化为在 `sleep` / 等待 / 原生调用返回时停止。
 - `runtime/api/ScriptApiCatalog.kt`：**脚本 API 的单一事实源**。命名空间是否注册、
-  `@need` 可声明哪些名字、编辑器补全都从这里派生。
+  `@need` 可声明哪些名字、编辑器补全、稳定性 `stability` 与 `availability` 都从这里派生。
 - `runtime/api/ScriptApiEnvironment.kt`：按本次运行创建 API 对象并绑定到 JS context。
   - 无状态 API（`DeviceApi`、`AppApi`、`ShellApi` 等）复用 `DeviceApiBundle`；
   - 有状态 API（`SelectorApi`、`PipelineApi`、`RecordApi`、`ImageApi`、`EventsApi`、`FloatyApi`）按运行创建；
   - 悬浮窗按 `runId` 归属，创建 / 更新 / 关闭统一投递主线程；脚本停止或新 run 启动时清理旧窗口；
-  - `@need` 只决定是否注册，不改变 API 行为。
+  - `@need` 决定是否注册，绑定与每次桥接调用还经过 `ScriptCapabilityGate`
+    风险分级闸门（见 [CAPABILITY_SECURITY.md](CAPABILITY_SECURITY.md)）。
 - `assets/runtime/prelude.js`：把 `*Raw` 底层方法包装成好用的 JS 门面（如
   `images.findImage` 包装 `findImageRegionRaw`），并实现 `require()` 模块系统。
 - `runtime/ScriptNeeds.kt`：解析 `// @need`，未知能力直接拒绝运行；可声明名字来自
@@ -397,7 +430,10 @@ SharedPreferences（名称即文件）：
 ## 相关文档
 
 - [CONTROL_MODES.md](CONTROL_MODES.md)：能力矩阵、风险、限制
+- [CAPABILITY_CONTRACT.md](CAPABILITY_CONTRACT.md)：控制后端能力契约与一致性套件
+- [CAPABILITY_SECURITY.md](CAPABILITY_SECURITY.md)：脚本风险分级、运行时能力闸门与拒绝语义
 - [EXTENDING.md](EXTENDING.md)：扩展点与步骤
 - [TESTING.md](TESTING.md)：测试分层与回归方式
+- [DEVICE_MATRIX.md](DEVICE_MATRIX.md)：真机兼容性矩阵与冒烟流程
 - [RELEASING.md](RELEASING.md)：构建、签名、CI
 - [PERF.md](PERF.md)：性能采集与对比

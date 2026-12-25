@@ -262,4 +262,156 @@ class ControllerManagerTest {
         manager.refresh()
         assertEquals(emptySet<ControlMode>(), manager.readyModes.value)
     }
+
+    @Test
+    fun diagnosticsReportsExplicitBackendStates() {
+        val manager = ControllerManager()
+        val accessibility = controller(ControlMode.ACCESSIBILITY, setOf(Capability.GESTURE), ready = false)
+        val shizuku = controller(ControlMode.SHIZUKU, setOf(Capability.SHELL), ready = true)
+        manager.register(accessibility)
+        manager.register(shizuku)
+        manager.setDisabledModes(setOf(ControlMode.SHIZUKU))
+
+        var states = manager.diagnostics().backendStates
+        assertEquals(BackendLifecycleState.NOT_READY, states[ControlMode.ACCESSIBILITY])
+        assertEquals(BackendLifecycleState.DISABLED, states[ControlMode.SHIZUKU])
+
+        accessibility.setReady(true)
+        manager.refresh()
+        states = manager.diagnostics().backendStates
+        assertEquals(BackendLifecycleState.READY, states[ControlMode.ACCESSIBILITY])
+
+        manager.setDisabledModes(emptySet())
+        states = manager.diagnostics().backendStates
+        assertEquals(BackendLifecycleState.READY, states[ControlMode.SHIZUKU])
+
+        manager.unregister(ControlMode.SHIZUKU)
+        assertNull(manager.diagnostics().backendStates[ControlMode.SHIZUKU])
+    }
+
+    @Test
+    fun diagnoseExplainsEveryRejectionReason() {
+        val manager = ControllerManager()
+        val accessibility = controller(ControlMode.ACCESSIBILITY, setOf(Capability.GESTURE), ready = false)
+        val shizuku = controller(ControlMode.SHIZUKU, setOf(Capability.SHELL), ready = true)
+        val adb = controller(
+            ControlMode.ADB,
+            setOf(Capability.GESTURE),
+            ready = true,
+            displayTarget = false,
+        )
+        val root = controller(
+            ControlMode.ROOT,
+            setOf(Capability.GESTURE),
+            ready = true,
+            displayTarget = true,
+        )
+        manager.register(accessibility)
+        manager.register(shizuku)
+        manager.register(adb)
+        manager.register(root)
+        manager.setDisabledModes(setOf(ControlMode.ROOT))
+        manager.targetDisplayId = 2
+
+        val diagnostics = manager.diagnose(Capability.GESTURE)
+
+        assertNull(diagnostics.chosenMode)
+        assertEquals(2, diagnostics.targetDisplayId)
+        val reasons = diagnostics.rejected.associate { it.mode to it.reason }
+        assertEquals(SelectionRejectionReason.NOT_READY, reasons[ControlMode.ACCESSIBILITY])
+        assertEquals(SelectionRejectionReason.CAPABILITY_MISSING, reasons[ControlMode.SHIZUKU])
+        assertEquals(SelectionRejectionReason.DISPLAY_TARGET_UNSUPPORTED, reasons[ControlMode.ADB])
+        assertEquals(SelectionRejectionReason.DISABLED, reasons[ControlMode.ROOT])
+    }
+
+    @Test
+    fun permissionLossFallsBackAndReconnectRestoresByRegistrationOrder() {
+        val manager = ControllerManager()
+        val accessibility = controller(ControlMode.ACCESSIBILITY, setOf(Capability.GESTURE))
+        val shizuku = controller(ControlMode.SHIZUKU, setOf(Capability.GESTURE))
+        manager.register(accessibility)
+        manager.register(shizuku)
+
+        assertSame(accessibility, manager.controllerFor(Capability.GESTURE))
+
+        // 模拟无障碍服务被系统关闭：未就绪后由 Shizuku 接管。
+        accessibility.setReady(false)
+        manager.refresh()
+        assertSame(shizuku, manager.controllerFor(Capability.GESTURE))
+        assertEquals(setOf(ControlMode.SHIZUKU), manager.effectiveReadyModes.value)
+
+        // 重新连接后回到注册顺序优先的无障碍。
+        accessibility.setReady(true)
+        manager.refresh()
+        assertSame(accessibility, manager.controllerFor(Capability.GESTURE))
+        assertEquals(
+            setOf(ControlMode.ACCESSIBILITY, ControlMode.SHIZUKU),
+            manager.effectiveReadyModes.value,
+        )
+    }
+
+    @Test
+    fun shutdownClearsRegistryAndReadinessButKeepsPreferences() {
+        val manager = ControllerManager()
+        val accessibility = controller(ControlMode.ACCESSIBILITY, setOf(Capability.GESTURE))
+        manager.register(accessibility)
+        manager.operateMode = ControlMode.ACCESSIBILITY
+        manager.setCapabilityPreferences(mapOf(Capability.GESTURE to ControlMode.ACCESSIBILITY))
+
+        manager.shutdown()
+
+        assertTrue(manager.all().isEmpty())
+        assertEquals(emptySet<ControlMode>(), manager.readyModes.value)
+        assertEquals(emptySet<ControlMode>(), manager.effectiveReadyModes.value)
+        assertNull(manager.controllerFor(Capability.GESTURE))
+        assertEquals(ControlMode.ACCESSIBILITY, manager.operateMode)
+        assertEquals(ControlMode.ACCESSIBILITY, manager.preferredFor(Capability.GESTURE))
+        manager.shutdown()
+        assertTrue(manager.all().isEmpty())
+    }
+
+    @Test
+    fun concurrentRegistrationAndSelectionStayConsistent() {
+        val manager = ControllerManager()
+        val accessibility = controller(ControlMode.ACCESSIBILITY, setOf(Capability.GESTURE))
+        val shizuku = controller(ControlMode.SHIZUKU, setOf(Capability.GESTURE))
+        manager.register(accessibility)
+        val failures = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val threads = listOf(
+            Thread {
+                repeat(200) { index ->
+                    runCatching {
+                        if (index % 2 == 0) {
+                            manager.register(shizuku)
+                            manager.refresh()
+                        } else {
+                            manager.unregister(ControlMode.SHIZUKU)
+                        }
+                    }.onFailure { failures += it }
+                }
+            },
+            Thread {
+                repeat(500) {
+                    runCatching {
+                        val selected = manager.controllerFor(Capability.GESTURE)
+                        require(selected === accessibility || selected === shizuku)
+                    }.onFailure { failures += it }
+                }
+            },
+            Thread {
+                repeat(500) {
+                    runCatching {
+                        val diagnostics = manager.diagnose(Capability.GESTURE)
+                        val rejected = diagnostics.rejected.map { it.mode }.toSet()
+                        diagnostics.chosenMode?.let { require(it !in rejected) }
+                    }.onFailure { failures += it }
+                }
+            },
+        )
+        threads.forEach { it.start() }
+        threads.forEach { it.join(10_000) }
+
+        assertTrue("并发选择出现异常: ${failures.firstOrNull()}", failures.isEmpty())
+        assertSame(accessibility, manager.controllerFor(Capability.GESTURE))
+    }
 }

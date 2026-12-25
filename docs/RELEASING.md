@@ -42,6 +42,11 @@ izuki.versionName=1.2.4
 GitHub 自动生成的 notes。`未发布` 小节不会被自动抽取，发版时应把它改为正式版本小节
 或新建正式小节。
 
+发版前按 [DEVICE_MATRIX.md](DEVICE_MATRIX.md) 完成最小真机冒烟，并把测试设备、
+Android 版本、后端组合与结果附在 Release 说明或维护在
+`docs/compatibility-results/<version>.md`；已知不支持项与限制链接到
+[CONTROL_MODES.md](CONTROL_MODES.md)。
+
 ## 本地构建
 
 ```bash

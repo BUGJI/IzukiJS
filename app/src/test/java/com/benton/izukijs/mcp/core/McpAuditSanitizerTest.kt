@@ -32,6 +32,26 @@ class McpAuditSanitizerTest {
     }
 
     @Test
+    fun redactsCredentialVariants() {
+        val out = sanitize(
+            JSONObject()
+                .put("pin", "1234")
+                .put("pin_code", "4321")
+                .put("private_key", "-----BEGIN...")
+                .put("credential", "cred")
+                .put("mapping", "keep-me")
+                .put("spin", "not-a-pin"),
+        )
+
+        assertEquals("***", out.getString("pin"))
+        assertEquals("***", out.getString("pin_code"))
+        assertEquals("***", out.getString("private_key"))
+        assertEquals("***", out.getString("credential"))
+        assertEquals("keep-me", out.getString("mapping"))
+        assertEquals("not-a-pin", out.getString("spin"))
+    }
+
+    @Test
     fun truncatesLongStringsAndArrays() {
         val array = JSONArray().apply {
             repeat(60) { put("item$it") }

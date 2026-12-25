@@ -6,6 +6,7 @@
 
 ## 目录
 
+- [API 稳定性与兼容策略](#api-稳定性与兼容策略)
 - [全局函数](#全局函数)
 - [`console`](#console)
 - [输入（全局）](#输入全局)
@@ -38,6 +39,47 @@
 - [截图来源优先级](#截图来源优先级)
 - [`press` 的按键限制](#press-的按键限制)
 - [控制模式与能力组合](#控制模式与能力组合)
+
+## API 稳定性与兼容策略
+
+公共 JavaScript API 的元数据以 `runtime/api/ScriptApiCatalog.kt` 为单一事实源：
+每个命名空间 / 全局入口带有 `stability` 与 `availability`，`@need` 名单、补全与风险分级
+都从该目录派生。`ScriptApiCompatibilityTest` 校验元数据与代表性稳定 API 的可观察行为。
+
+### 稳定性等级
+
+| 等级 | 含义 | 破坏性变更规则 |
+|---|---|---|
+| `STABLE` 稳定 | 默认等级；参数、返回值、错误语义可依赖 | 只能在主版本（`versionName` 主版本号）内调整，并在 [CHANGELOG](../CHANGELOG.md) 与本文说明迁移方式 |
+| `EXPERIMENTAL` 实验 | 例如 `ai`；可能随版本调整参数或语义 | 变更前在 CHANGELOG 说明，脚本应先用 `available()` / 能力探测并容忍失败 |
+| `DEPRECATED` 已弃用 | 仍可用但必须在目录中填写 `deprecationNote` | 至少保留一个主版本，在 CHANGELOG 与本文标注替代方式后移除 |
+
+### 可选性与可移植性
+
+| 分类 | 含义 | 示例 |
+|---|---|---|
+| `CORE` 核心 | 不依赖 `@need` 始终暴露；底层能力仍受后端 / 权限限制 | `device`、`input`、`console`、`permissions` |
+| `OPTIONAL` 可选 | 需要脚本头部 `// @need <name>` 才会注册；不可用时按约定降级 | `shell`、`fs`、`http`、`virtualScreen`、`selector` |
+| `COMPAT` 兼容 | 保留给旧脚本 / 兼容适配器，新脚本优先用替代 API | `storages`、`dialogs` |
+
+后端 / 实现差异通过能力契约与能力矩阵表达，见
+[CAPABILITY_CONTRACT.md](CAPABILITY_CONTRACT.md) 与 [CONTROL_MODES.md](CONTROL_MODES.md)。
+
+### 参数、结果与错误约定
+
+- 设备操作失败不向脚本抛异常：布尔返回 `false`，对象 / 字符串返回 `null`；
+- 返回 JSON 字符串的结构化 API 在失败时返回 `{ok:false, error?}` 或文档约定的字段
+  （例如 `shell.execResult` 返回 `{ok:false, stdout:"", stderr:"...", exit_code:-1}`，
+  `http.requestRaw` 返回 `{ok:false, status:0, error:"..."}`）；
+- 支持可选参数的对象形式统一在文档中列出字段与默认值；新增字段保持向后兼容；
+- 能力探测优先使用各命名空间的 `available()` / `permissions.*`，不要假设某后端一定存在。
+
+### 兼容模式边界
+
+Auto.js 兼容层（`runtime/compat/`）只承诺
+[LEGACY_COMPAT.md](LEGACY_COMPAT.md) 列出的目标语义；`storages` / `dialogs` 属于兼容入口，
+新脚本应优先使用 `state` / `env` 等原生 API。兼容适配器需对照本文的行为一致性测试
+（`ScriptApiCompatibilityTest`）验证参数、返回结构与错误约定，而不是依赖隐式历史行为。
 
 ## 全局函数
 

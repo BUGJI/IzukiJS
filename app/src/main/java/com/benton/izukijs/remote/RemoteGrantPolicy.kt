@@ -41,12 +41,16 @@ object RemoteGrantPolicy {
         else -> emptySet()
     }
 
+    /** 返回当前授权下缺少的 grant；空集合表示可以执行。 */
+    fun missing(method: String, params: JSONObject, granted: Set<RemoteGrant>): Set<RemoteGrant> =
+        required(method, params) - granted
+
     fun forTool(name: String, args: JSONObject): Set<RemoteGrant> = when (name) {
         "screenshot", "ocr", "ui_dump", "find", "wait", "events", "notifications", "info",
         "read_logs", "get_run_log",
         -> setOf(RemoteGrant.OBSERVE)
 
-        "click", "swipe", "gesture", "text", "press" -> setOf(RemoteGrant.INPUT)
+        "click", "swipe", "gesture", "text", "press", "notification_action" -> setOf(RemoteGrant.INPUT)
         "app" -> setOf(RemoteGrant.APP)
         "shell" -> setOf(RemoteGrant.SHELL)
         "unlock" -> setOf(RemoteGrant.UNLOCK)

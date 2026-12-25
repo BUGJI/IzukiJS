@@ -75,24 +75,13 @@ internal object McpAuditSanitizer {
     private const val MAX_STRING = 500
     private const val MAX_ARRAY = 50
 
-    private val SENSITIVE = listOf(
-        "token",
-        "password",
-        "passwd",
-        "secret",
-        "apikey",
-        "api_key",
-        "authorization",
-    )
-
     fun sanitize(value: Any?, depth: Int): Any? {
         if (depth > MAX_DEPTH) return "…"
         return when (value) {
             null, JSONObject.NULL -> JSONObject.NULL
             is JSONObject -> JSONObject().apply {
                 value.keys().forEach { key ->
-                    val lower = key.lowercase()
-                    val sensitive = SENSITIVE.any { lower.contains(it) }
+                    val sensitive = McpSensitiveKeys.isSensitive(key)
                     put(key, if (sensitive) "***" else sanitize(value.opt(key), depth + 1))
                 }
             }

@@ -66,6 +66,9 @@ class MyBackendController(
 - 需要定向到虚拟屏的后端才覆写 `supportsDisplayTarget()`。
 - 输入 / 截图前若会与悬浮窗重叠，参考 `InputApi` 的 `OverlayCoordinator` 处理。
 - 耗时操作不要在调用线程里做无限等待；失败返回 `false` / `null`，由上层降级。
+- 完整契约（能力发现、失败语义、可选能力、PC/ADB 适配边界）见
+  [CAPABILITY_CONTRACT.md](CAPABILITY_CONTRACT.md)；可用共享一致性套件
+  `testing/BackendConformanceSuite` 校验（`BackendConformanceTest` 是示例）。
 
 ### 3. 增加管理器并注册
 

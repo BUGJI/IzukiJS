@@ -244,7 +244,9 @@ adb forward tcp:8765 tcp:8765
 - **审计日志**：所有 Shell 调用都会以 `🛡️ shell` 前缀写入应用日志（含退出码）；每次 MCP 工具调用
   （工具名、脱敏参数、成功 / 失败、耗时）都会写入 `izuki://audit` 资源对应的 JSONL 文件，并在应用
   日志中记录 `🔌 MCP <tool>(<args>) <ms>`；超过 1s 的慢调用升为 WARN。
-  `token` / `password` / `secret` / `authorization` 等敏感键在落盘前替换为 `***`。
+  `token` / `password` / `secret` / `authorization` / `pin` / `private_key` 等敏感键在落盘前
+  替换为 `***`。完整的信任模型、令牌轮换 / 吊销、限流评估与 MCP / 脚本权限边界见
+  [SECURITY.md](SECURITY.md)。
 
 ## 资源
 

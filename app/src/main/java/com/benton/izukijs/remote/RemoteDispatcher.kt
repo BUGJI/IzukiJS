@@ -170,7 +170,11 @@ class RemoteDispatcher(
     }
 
     private fun execute(method: String, params: JSONObject): JSONObject {
-        val missing = RemoteGrantPolicy.required(method, params)
+        val missing = RemoteGrantPolicy.missing(
+            method = method,
+            params = params,
+            granted = configRepository.current().grants,
+        )
         if (missing.isNotEmpty()) {
             return errorResult(
                 "grant_required",

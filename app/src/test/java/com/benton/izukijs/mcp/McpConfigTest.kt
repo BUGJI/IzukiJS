@@ -1,6 +1,7 @@
 package com.benton.izukijs.mcp
 
 import com.benton.izukijs.mcp.core.McpConfig
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -41,5 +42,29 @@ class McpConfigTest {
         val defaults = McpConfig()
         assertFalse(defaults.allowUnlock)
         assertFalse(defaults.autoUnlock)
+    }
+
+    @Test
+    fun highRiskAndNetworkDefaultsAreConservative() {
+        val defaults = McpConfig()
+
+        assertEquals("仅本机", defaults.bindMode.displayName)
+        assertFalse(defaults.allowShell)
+        assertFalse(defaults.allowScripts)
+        assertFalse(defaults.allowRecording)
+        assertFalse(defaults.allowDangerousShell)
+        assertFalse(defaults.isConfigured)
+        assertTrue(defaults.blockedPackages.isEmpty())
+    }
+
+    @Test
+    fun generatedTokensAreLongRandomAndNonBlank() {
+        val first = McpConfig.newToken()
+        val second = McpConfig.newToken()
+
+        assertTrue(first.length >= 32)
+        assertTrue(second.length >= 32)
+        assertTrue(first != second)
+        assertFalse(first.contains("="))
     }
 }

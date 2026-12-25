@@ -175,6 +175,64 @@ class RemoteGrantPolicyTest {
             setOf(RemoteGrant.INPUT),
             RemoteGrantPolicy.forTool("virtual_screen_input", JSONObject()),
         )
+        assertEquals(
+            setOf(RemoteGrant.INPUT),
+            RemoteGrantPolicy.forTool("notification_action", JSONObject()),
+        )
+    }
+
+    @Test
+    fun missingDeductsCurrentlyGrantedCapabilities() {
+        val standard = RemoteGrantPreset.STANDARD.grants
+
+        assertTrue(
+            RemoteGrantPolicy.missing("observe.screenshot", JSONObject(), standard).isEmpty(),
+        )
+        assertTrue(
+            RemoteGrantPolicy.missing("input.tap", JSONObject(), standard).isEmpty(),
+        )
+        assertTrue(
+            RemoteGrantPolicy.missing("tool.call", call("click"), standard).isEmpty(),
+        )
+        // 不得因为所需 grant 非空就把已授权的方法一律拒绝。
+        assertTrue(
+            RemoteGrantPolicy.missing("session.run", JSONObject(), setOf(RemoteGrant.SCRIPTS)).isEmpty(),
+        )
+    }
+
+    @Test
+    fun highRiskOperationsRejectPartialGrants() {
+        val standard = RemoteGrantPreset.STANDARD.grants
+
+        assertEquals(
+            setOf(RemoteGrant.SHELL),
+            RemoteGrantPolicy.missing("tool.call", call("shell"), standard),
+        )
+        assertEquals(
+            setOf(RemoteGrant.UNLOCK),
+            RemoteGrantPolicy.missing("tool.call", call("unlock"), standard),
+        )
+        assertEquals(
+            setOf(RemoteGrant.APP_DANGEROUS),
+            RemoteGrantPolicy.missing(
+                "app.install",
+                JSONObject(),
+                standard + RemoteGrant.SHELL,
+            ),
+        )
+        assertEquals(
+            setOf(RemoteGrant.INPUT, RemoteGrant.SHELL),
+            RemoteGrantPolicy.missing(
+                "tool.call",
+                call(
+                    "batch",
+                    JSONObject(
+                        """{"actions":[{"tool":"screenshot"},{"tool":"click"},{"tool":"shell"}]}""",
+                    ),
+                ),
+                setOf(RemoteGrant.OBSERVE),
+            ),
+        )
     }
 
     @Test

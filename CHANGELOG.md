@@ -9,6 +9,11 @@
 
 ### 新增
 
+- QuickJS 执行生命周期新增显式状态机 `JsLifecycle`（启动前停止直接跳过、结束 / 关闭后丢弃残留回调、幂等清理），补充 JVM 状态机单测与真机 `QuickJsInterruptInstrumentedTest`（无限循环中断、native 阻塞取消、失败加载后重建）。
+- 脚本能力风险分级与运行时闸门：`ScriptCapabilityPolicy` 映射命名空间 / 方法到读取 / 操作 / 敏感 / 高危，`ScriptCapabilityGate` 在注册与 `QuickJsBridge` 每次调用前校验声明 / 授予 / run 存活，新增 `CAPABILITY_SECURITY.md`。
+- `ScriptApiCatalog` 增加 `stability` / `availability` 元数据并补充 API 稳定与兼容策略、行为一致性测试（`ScriptApiCompatibilityTest`）。
+- `ControllerManager` 显式后端状态与选择诊断（`diagnose` / `diagnostics`）、并发刷新版本校验、`shutdown`，补充权限丢失 / 重连 / 停用 / 并发测试；控制后端能力契约与共享一致性套件（`CAPABILITY_CONTRACT.md`、`BackendConformanceSuite`）。
+- 新增真机兼容性矩阵、结果模板与最小冒烟流程（`DEVICE_MATRIX.md`）。
 - 找图扩展选项新增 `preprocess: "color"`：按目标色 `color` ± `colorTolerance`（默认 40，或用 `colorSim` 换算）
   把模板与屏幕区域转成 0 / 255 掩码后再匹配（同 A01 序点 inRange）；模板变体缓存键包含目标色与容差。
 - 脚本新增 `images.matchBatch(items, options?)`：一次截图上匹配最多 64 张模板，返回 `seq`、每项 `matches`
@@ -116,6 +121,14 @@
 - 脚本运行结束回调统一走同一处日志与异常保护，正常结束、回滚和取消排队不再各自维护
   一份重复逻辑。
 - 蓝牙 HID：蓝牙关闭时暂停后台自动重连，避免每三秒刷出等待重连日志；保留设备记忆、手动连接提示及蓝牙重新开启后的自动重连。
+- 修复远程控制授权校验：每个远程方法 / `tool.call`（含 `batch` 内嵌动作）按当前
+  `RemoteConfig.grants` 求差集判断，缺少授权才返回 `grant_required`；补齐
+  `notification_action` 的 `input` 授权映射。
+- MCP 与远程审计脱敏补齐 `pin` / `pincode` / `passcode` / `credential` / `private_key`
+  等键，并统一工具日志摘要与审计日志的敏感键识别；新增 `McpHttpHandlerTest` 固化令牌
+  校验与轮换行为。
+- 新增 [docs/SECURITY.md](docs/SECURITY.md)，整理 MCP / 远程 / 脚本的信任边界、网络暴露
+  默认值、令牌轮换与吊销、限流评估及审计脱敏规则。
 
 - USB OTG：连接时仅对 CDC 控制和数据接口允许解除内核驱动占用，修复自动绑定 CDC ACM 的手机上接口申请失败；不接管 HID 触屏接口。新增不含设备标识或协议内容的分阶段连接日志。
 

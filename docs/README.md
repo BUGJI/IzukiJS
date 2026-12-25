@@ -18,6 +18,8 @@
 | [MCP.md](MCP.md) | 把设备能力暴露给外部 AI 客户端 |
 | [REMOTE_API.md](REMOTE_API.md) | 远程控制协议：设备主动外连、批量控制、配置与文件管理 |
 | [REMOTE_SERVER.md](REMOTE_SERVER.md) | Node / TypeScript 控制器参考实现：部署、enroll、批量与 mDNS |
+| [SECURITY.md](SECURITY.md) | MCP / 远程控制 / 脚本的信任边界、令牌生命周期、授权、审计与限流 |
+| [CAPABILITY_SECURITY.md](CAPABILITY_SECURITY.md) | 脚本能力风险分级、敏感 API 映射、运行时闸门与撤销 / 拒绝语义 |
 | [BLE_HID_PROTOCOL.md](BLE_HID_PROTOCOL.md) | 蓝牙 HID 硬件协议 |
 
 ### 我是贡献者
@@ -27,7 +29,9 @@
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 环境搭建、构建、测试、代码风格、提交与 PR |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 分层、包职责、脚本运行链路、数据与线程模型 |
 | [EXTENDING.md](EXTENDING.md) | 新增控制后端、脚本 API、MCP 工具、pipeline 识别 / 动作 |
+| [CAPABILITY_CONTRACT.md](CAPABILITY_CONTRACT.md) | 传输无关的控制后端能力契约、发现 / 失败语义、一致性套件 |
 | [TESTING.md](TESTING.md) | 测试分层、现有测试覆盖、录制回放回归、设备矩阵 |
+| [DEVICE_MATRIX.md](DEVICE_MATRIX.md) | 真机兼容性矩阵、场景清单、结果留档模板与最小冒烟流程 |
 
 ### 我是维护者 / 发布者
 
@@ -46,15 +50,16 @@
 | 把程序介绍给别的 AI Agent / 查某个开关有什么用 | [AGENT_OVERVIEW.md](AGENT_OVERVIEW.md) |
 | 做批量控制 / 远程管理多台设备 | [REMOTE_API.md](REMOTE_API.md) → [REMOTE_SERVER.md](REMOTE_SERVER.md) |
 | 自建控制器 / 部署服务端 | [REMOTE_SERVER.md](REMOTE_SERVER.md) |
-| 知道某个权限能做什么、有什么风险 | [CONTROL_MODES.md](CONTROL_MODES.md) → [TOOLS.md](TOOLS.md) |
+| 知道某个权限能做什么、有什么风险 | [CONTROL_MODES.md](CONTROL_MODES.md) → [CAPABILITY_SECURITY.md](CAPABILITY_SECURITY.md) → [TOOLS.md](TOOLS.md) |
 | 读取通知 / Toast / 无障碍事件 | [SCRIPT_API.md](SCRIPT_API.md#notify通知监听--脚本进度通知) → [SCRIPT_API.md](SCRIPT_API.md#events无障碍事件) |
 | 给脚本加悬浮窗、按钮或进度条 | [SCRIPT_API.md](SCRIPT_API.md#floaty脚本悬浮窗) |
 | 理解脚本从点击运行到结束发生了什么 | [ARCHITECTURE.md](ARCHITECTURE.md#脚本运行链路) |
-| 新增一种控制后端 | [EXTENDING.md](EXTENDING.md#新增控制后端) |
+| 新增一种控制后端 | [CAPABILITY_CONTRACT.md](CAPABILITY_CONTRACT.md) → [EXTENDING.md](EXTENDING.md#新增控制后端) |
 | 给脚本加一个新命名空间 / 函数 | [EXTENDING.md](EXTENDING.md#新增脚本-api) |
 | 给 MCP 加一个工具 | [EXTENDING.md](EXTENDING.md#新增-mcp-工具) |
 | 给 pipeline 加识别或动作 | [EXTENDING.md](EXTENDING.md#新增-pipeline-识别--动作) |
 | 跑测试、判断该写哪类测试 | [TESTING.md](TESTING.md) |
+| 真机兼容性验证 / 发版前冒烟 | [DEVICE_MATRIX.md](DEVICE_MATRIX.md) |
 | 发版、改版本号、看 CI 做了什么 | [RELEASING.md](RELEASING.md) |
 
 ## 文档约定

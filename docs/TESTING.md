@@ -56,10 +56,12 @@ Instrumentation 测试需要连接设备：
 |---|---|
 | pipeline | `PipelineParserTest`、`PipelineValidatorTest`、`PipelineRunnerTest`、`PipelineDumperTest`、`ReplayPipelineActionsTest` |
 | 录制 | `RecordingStoreTest`、`RecordingReplayTest`、`RecordingScriptExporterTest`、`RecordingSuppressionTest`、`RecordingUserActionTest`、`RecordTypesTest` |
-| 控制协议 / 能力协商 | `ControllerManagerTest`、`HidProtocolTest`、`HidProtocolGestureTest`、`AdbShellProtocolTest`、`NodeCriteriaMatchTest`、`ScreenAnimationProbeTest`、`ImeStateProbeTest` |
+| 控制协议 / 能力协商 | `ControllerManagerTest`、`BackendConformanceTest`、`HidProtocolTest`、`HidProtocolGestureTest`、`AdbShellProtocolTest`、`NodeCriteriaMatchTest`、`ScreenAnimationProbeTest`、`ImeStateProbeTest` |
 | 触摸 / 解锁轨迹 | `TouchStreamParserTest`、`UnlockGestureCodecTest`、`TouchCoordMapperTest`、`MultiTouchParserTest` |
-| 运行状态机 | `RunGateTest`、`RunStatusResolverTest`、`RunFailureTextTest`、`UiautomatorDumpBudgetTest` |
-| MCP 协议链路 | `McpProtocolHandlerTest`、`McpArgumentSummarizerTest`、`McpAuditLogTest`、`McpAuditSanitizerTest`、`OperationRegistryTest` |
+| 运行状态机 | `RunGateTest`、`JsLifecycleTest`、`RunStatusResolverTest`、`RunFailureTextTest`、`UiautomatorDumpBudgetTest` |
+| API 契约 / 能力闸门 | `ScriptApiCatalogTest`、`ScriptApiCompatibilityTest`、`ScriptCapabilityGateTest`、`ScriptNeedsTest` |
+| QuickJS 真机中断 | `QuickJsInterruptInstrumentedTest`（`connectedDebugAndroidTest` 运行，需设备 / 模拟器） |
+| MCP 协议链路 | `McpProtocolHandlerTest`、`McpHttpHandlerTest`、`McpArgumentSummarizerTest`、`McpAuditLogTest`、`McpAuditSanitizerTest`、`OperationRegistryTest` |
 | 编排 / 定时链路 | `FlowRunnerTest`、`FlowPlannerTest`、`ScheduleRunnerTest`、`TriggerConditionsTest`、`CronExpressionTest` |
 | 运行准备 | `RunPreparationTest`、`RunModeResolverTest`、`ScriptEnvSpecTest`、`EnvTextTest` |
 | 日志 / 性能 / 备份 | `LogBusTest`、`MetricAccumulatorTest`、`PerfReportFormatterTest`、`ConfigBackupManagerTest` |
@@ -164,7 +166,9 @@ private class FakeActions(
 
 ## 手动验证矩阵
 
-没有条件跑全部设备时，至少覆盖与你改动相关的组合：
+没有条件跑全部设备时，至少覆盖与你改动相关的组合。完整的代表性设备 / Android 版本 /
+后端组合、场景清单、结果模板与最小冒烟流程见 [DEVICE_MATRIX.md](DEVICE_MATRIX.md)；
+下表是快速参考：
 
 | 维度 | 建议 |
 |---|---|
@@ -201,13 +205,15 @@ PASS / FAIL / WARN / SKIP 写入应用日志。`ROUNDS` 控制截图 / 识别重
 `.github/workflows/android.yml` 在 push / PR 时执行：
 
 1. `python3 scripts/check_versions.py`
-2. `./gradlew testDebugUnitTest --stacktrace`
-3. `./gradlew lintDebug --stacktrace`
-4. `./gradlew assembleDebug --stacktrace`
-5. 上传 lint 报告
+2. `python3 scripts/check_docs.py`
+3. `./gradlew testDebugUnitTest --stacktrace`
+4. `./gradlew lintDebug --stacktrace`
+5. `./gradlew assembleDebug --stacktrace`
+6. 上传 lint 报告（即使失败也上传）
 
-当前 `lint.abortOnError = false`，lint 失败不会阻断构建；新增告警仍应尽量修复，
-不要依赖该设置长期堆积。
+`app/build.gradle.kts` 中 `lint.abortOnError = true`，lint 出现 error 级问题会直接让
+CI 失败（`lintDebug` 任务失败），不会静默出包；lint 报告会通过 artifact 保留，便于定位。
+新增告警应及时修复，不要依赖放宽配置长期堆积。
 
 ## 排查
 

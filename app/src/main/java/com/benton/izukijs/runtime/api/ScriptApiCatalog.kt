@@ -1,5 +1,29 @@
 package com.benton.izukijs.runtime.api
 
+/** 公共脚本 API 的稳定性等级（策略见 docs/SCRIPT_API.md「API 稳定性与兼容策略」）。 */
+enum class ApiStability(val displayName: String) {
+    /** 稳定接口：遵循语义化版本，破坏性变更需主版本演进与迁移说明。 */
+    STABLE("稳定"),
+
+    /** 实验接口：可能随版本调整参数或语义，脚本应探测能力并容忍变化。 */
+    EXPERIMENTAL("实验"),
+
+    /** 已弃用接口：仍可用但会记录弃用说明，后续主版本可能移除。 */
+    DEPRECATED("已弃用"),
+}
+
+/** 公共脚本 API 的可移植性 / 可选性分类。 */
+enum class ApiAvailability(val displayName: String) {
+    /** 核心接口：始终暴露，不依赖 `@need`；底层仍可能受后端能力限制。 */
+    CORE("核心"),
+
+    /** 可选接口：由 `@need` 声明后在运行时暴露；后端不可用时按约定降级。 */
+    OPTIONAL("可选"),
+
+    /** 兼容接口：保留给旧脚本 / 兼容适配器，新脚本优先使用替代 API。 */
+    COMPAT("兼容"),
+}
+
 /**
  * 脚本 API 的单一事实源。
  *
@@ -22,6 +46,11 @@ object ScriptApiCatalog {
         val need: String? = null,
         val suggestions: List<String> = emptyList(),
         val docHeading: String = name,
+        val stability: ApiStability = ApiStability.STABLE,
+        val availability: ApiAvailability =
+            if (need == null) ApiAvailability.CORE else ApiAvailability.OPTIONAL,
+        /** [stability] 为 [ApiStability.DEPRECATED] 时必填的弃用 / 迁移说明。 */
+        val deprecationNote: String? = null,
     ) {
         val alwaysOn: Boolean get() = need == null
     }
@@ -93,6 +122,7 @@ object ScriptApiCatalog {
             name = "storages",
             kind = Kind.NAMESPACE,
             need = "storages",
+            availability = ApiAvailability.COMPAT,
             suggestions = listOf(
                 "create(", "getRaw(", "putRaw(", "removeRaw(", "containsRaw(",
                 "clearRaw(", "keysRaw(",
@@ -102,6 +132,7 @@ object ScriptApiCatalog {
             name = "dialogs",
             kind = Kind.NAMESPACE,
             need = "dialogs",
+            availability = ApiAvailability.COMPAT,
             suggestions = listOf("showRaw("),
         ),
         Entry(
@@ -243,6 +274,7 @@ object ScriptApiCatalog {
             name = "ai",
             kind = Kind.NAMESPACE,
             need = "ai",
+            stability = ApiStability.EXPERIMENTAL,
             suggestions = listOf("available(", "config(", "chat(", "run("),
         ),
         Entry(
@@ -263,4 +295,7 @@ object ScriptApiCatalog {
     val needKeys: Set<String> = namespaces.mapNotNull { it.need }.toSet()
 
     fun findNamespace(name: String): Entry? = namespaces.firstOrNull { it.name == name }
+
+    /** 同时查找全局函数与命名空间，供能力策略 / 桥接门控使用。 */
+    fun findEntry(name: String): Entry? = all.firstOrNull { it.name == name }
 }

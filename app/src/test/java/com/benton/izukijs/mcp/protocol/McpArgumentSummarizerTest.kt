@@ -30,6 +30,22 @@ class McpArgumentSummarizerTest {
     }
 
     @Test
+    fun credentialKeysAreMasked() {
+        val summary = JSONObject(
+            McpArgumentSummarizer.summarize(
+                JSONObject()
+                    .put("pin", "1234")
+                    .put("private_key", "priv")
+                    .put("credential", "cred"),
+            ),
+        )
+
+        assertEquals("***", summary.getString("pin"))
+        assertEquals("***", summary.getString("private_key"))
+        assertEquals("***", summary.getString("credential"))
+    }
+
+    @Test
     fun contentStringsUseLengthPlaceholder() {
         val summary = JSONObject(
             McpArgumentSummarizer.summarize(JSONObject().put("content", "a".repeat(500))),

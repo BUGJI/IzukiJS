@@ -66,9 +66,14 @@ class JsEngine(
     @Volatile
     private var watchdog: Thread? = null
 
-    @Volatile
-    var exitRequested: Boolean = false
-        private set
+    /** 本次引擎的生命周期状态机；关闭后拒绝一切残留回调。 */
+    private val lifecycle = JsLifecycle(runId)
+
+    val exitRequested: Boolean
+        get() = lifecycle.stopRequested
+
+    /** 供兼容层轮询等内部回调确认 run 仍处于可接受回调的状态。 */
+    internal fun acceptsCallbacks(): Boolean = lifecycle.acceptsCallbacks()
 
     /** 兼容定时器等待 / 唤醒用；停止请求可立即打断轮询。 */
     private val exitLock = ReentrantLock()
@@ -80,7 +85,7 @@ class JsEngine(
         private set
 
     fun requestExit() {
-        exitRequested = true
+        lifecycle.requestStop()
         interrupt?.stop()
         exitLock.lock()
         try {
@@ -115,44 +120,49 @@ class JsEngine(
             }
         }
 
+        if (!lifecycle.begin()) {
+            logBus.info("… 脚本启动前已收到停止请求，跳过执行")
+            return
+        }
         val rt = QuickJS.createRuntimeWithEventQueue()
         runtime = rt
         val installed = QuickJsInterrupt.install(rt)
         interrupt = installed
         if (exitRequested) installed?.stop()
-        val ctx = rt.createContext()
-        jsContext = ctx
-        val env = ScriptApiEnvironment(
-            context = context,
-            controllers = controllers,
-            screenCapture = screenCapture,
-            bundle = deviceApiBundle,
-            nodeTreeProvider = nodeTreeProvider,
-            logBus = logBus,
-            aiConfigRepository = aiConfigRepository,
-            captureSettingsRepository = captureSettingsRepository,
-            scriptEnv = scriptEnv,
-            runtimeSettings = runtimeSettings,
-            httpSettingsRepository = httpSettingsRepository,
-            moduleResolver = moduleResolver,
-            virtualScreen = virtualScreen,
-            runMode = runMode,
-            scriptId = scriptId,
-            scriptName = scriptName,
-            runId = runId,
-            pushDispatcher = pushDispatcher,
-            recordingSession = recordingSession,
-            exitRequested = { exitRequested },
-            onExit = { requestExit() },
-            isRunActive = isRunActive,
-        )
-        apiEnvironment = env
-        // 兼容层的门面依赖这些命名空间；老脚本通常不写 @need，但用户补了 @need
-        // 时不应让兼容门面静默消失。@need 只控制注册，运行期能力校验仍在各 API 内。
-        val effectiveNeeds = if (compat.enabled && needs != null) needs + COMPAT_NEEDS else needs
-        env.bind(ctx, effectiveNeeds)
-        startWatchdog(timeoutMs)
         try {
+            val ctx = rt.createContext()
+            jsContext = ctx
+            val env = ScriptApiEnvironment(
+                context = context,
+                controllers = controllers,
+                screenCapture = screenCapture,
+                bundle = deviceApiBundle,
+                nodeTreeProvider = nodeTreeProvider,
+                logBus = logBus,
+                aiConfigRepository = aiConfigRepository,
+                captureSettingsRepository = captureSettingsRepository,
+                scriptEnv = scriptEnv,
+                runtimeSettings = runtimeSettings,
+                httpSettingsRepository = httpSettingsRepository,
+                moduleResolver = moduleResolver,
+                virtualScreen = virtualScreen,
+                runMode = runMode,
+                scriptId = scriptId,
+                scriptName = scriptName,
+                runId = runId,
+                pushDispatcher = pushDispatcher,
+                recordingSession = recordingSession,
+                exitRequested = { exitRequested },
+                onExit = { requestExit() },
+                isRunActive = isRunActive,
+                isAcceptingCallbacks = { lifecycle.acceptsCallbacks() },
+            )
+            apiEnvironment = env
+            // 兼容层的门面依赖这些命名空间；老脚本通常不写 @need，但用户补了 @need
+            // 时不应让兼容门面静默消失。@need 只控制注册，运行期能力校验仍在各 API 内。
+            val effectiveNeeds = if (compat.enabled && needs != null) needs + COMPAT_NEEDS else needs
+            env.bind(ctx, effectiveNeeds)
+            startWatchdog(timeoutMs)
             ctx.executeVoidScript(preludeSource, "izuki_prelude.js")
             if (compat.enabled) {
                 ctx.executeVoidScript(compatSource, COMPAT_ASSET_NAME)
@@ -163,6 +173,9 @@ class JsEngine(
             }
         } finally {
             stopWatchdog()
+            // 执行阶段结束（成功 / 异常 / 超时 / 停止）都进入 FINISHED：
+            // 残留回调从这一刻起一律丢弃，资源关闭仍由 close() 完成。
+            lifecycle.finish()
         }
     }
 
@@ -172,7 +185,7 @@ class JsEngine(
      */
     private fun drainCompatTimers(ctx: JSContext) {
         val deadline = System.nanoTime() + COMPAT_KEEPALIVE_MS * 1_000_000L
-        while (!exitRequested && System.nanoTime() < deadline) {
+        while (!exitRequested && lifecycle.acceptsCallbacks() && System.nanoTime() < deadline) {
             val pending = runCatching {
                 ctx.executeBooleanScript(COMPAT_PENDING_SCRIPT, COMPAT_PENDING_NAME)
             }.getOrDefault(false)
@@ -249,6 +262,8 @@ class JsEngine(
     }
 
     override fun close() {
+        // 先封口生命周期，阻止关闭过程中的残留回调再触碰设备资源。
+        lifecycle.close()
         stopWatchdog()
         runCatching { apiEnvironment?.close() }
         apiEnvironment = null

@@ -1,5 +1,6 @@
 package com.benton.izukijs.mcp.protocol
 
+import com.benton.izukijs.mcp.core.McpSensitiveKeys
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,26 +14,15 @@ internal object McpArgumentSummarizer {
     private const val ARG_MAX_CHARS = 80
     private const val LOG_ARGS_MAX_CHARS = 240
 
-    private val SENSITIVE = listOf(
-        "token",
-        "password",
-        "passwd",
-        "secret",
-        "apikey",
-        "api_key",
-        "authorization",
-    )
-
     fun summarize(arguments: JSONObject): String {
         if (arguments.length() == 0) return ""
         val out = JSONObject()
         arguments.keys().forEach { key ->
             val value = arguments.opt(key)
-            val lower = key.lowercase()
             out.put(
                 key,
                 when {
-                    SENSITIVE.any { lower.contains(it) } -> "***"
+                    McpSensitiveKeys.isSensitive(key) -> "***"
                     key == "content" && value is String -> "<${value.length} chars>"
                     value is String -> value.take(ARG_MAX_CHARS)
                     value is JSONObject -> "{…}"

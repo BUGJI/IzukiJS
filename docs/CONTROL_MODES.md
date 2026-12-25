@@ -1,7 +1,11 @@
 # 控制模式与能力
 
-本文是控制后端能力矩阵、授权方式、风险与限制的**唯一维护处**。
-README、脚本 API 与工具说明在涉及这些内容时链接到本文。
+本文是控制后端能力矩阵、授权方式、风险与限制的**唯一维护处**。README、脚本 API 与工具说明在涉及这些内容时链接到本文。
+
+相关契约与测试：传输无关的接口 / 发现 / 失败约定见
+[CAPABILITY_CONTRACT.md](CAPABILITY_CONTRACT.md)，能力选择状态机与诊断见
+[ARCHITECTURE.md](ARCHITECTURE.md#控制器编排状态机)，真机组合覆盖与冒烟流程见
+[DEVICE_MATRIX.md](DEVICE_MATRIX.md)。
 
 ## 能力矩阵
 

@@ -12,6 +12,7 @@ import com.benton.izukijs.data.ScriptModuleResolver
 import com.benton.izukijs.model.RunMode
 import com.benton.izukijs.notification.NotificationDispatcher
 import com.benton.izukijs.runtime.HttpSettingsRepository
+import com.benton.izukijs.runtime.ScriptNeeds
 import com.benton.izukijs.runtime.QuickJsBridge
 import com.benton.izukijs.runtime.RuntimeSettingsRepository
 import com.benton.izukijs.service.CaptureSettingsRepository
@@ -52,9 +53,16 @@ class ScriptApiEnvironment(
     private val onExit: () -> Unit,
     /** 当前 run 是否仍持有运行位；用于虚拟屏归属与通知写入。 */
     private val isRunActive: () -> Boolean = { true },
+    /** 当前 run 引擎是否仍接受 JS→Kotlin 回调（停止 / 结束 / 关闭后为 false）。 */
+    private val isAcceptingCallbacks: () -> Boolean = { true },
+    /** 当前运行已授予的能力集合；默认全部已知能力，供上层动态撤销。 */
+    private val capabilityGrants: () -> Set<String> = { ScriptNeeds.KNOWN },
 ) : Closeable {
 
     private val bridge = QuickJsBridge(logBus)
+
+    /** bind 阶段创建的能力闸门；在注册和每次桥接调用前校验。 */
+    private var capabilityGate: ScriptCapabilityGate? = null
 
     private val screenshotStore = ScreenshotStore(
         context = context,
@@ -93,6 +101,12 @@ class ScriptApiEnvironment(
     private var sensorsApi: SensorsApi? = null
 
     fun bind(ctx: JSContext, needs: Set<String>?) {
+        capabilityGate = ScriptCapabilityGate(
+            declaredNeeds = needs,
+            grantedNeeds = capabilityGrants,
+            trustedLocal = true,
+            isAlive = isAcceptingCallbacks,
+        )
         val inputApi = runBundle.inputApi
         val deviceApi = runBundle.deviceApi
         val appApi = runBundle.appApi
@@ -106,8 +120,8 @@ class ScriptApiEnvironment(
         // bind 在脚本线程上执行：让本线程的 USB 长按 / 滑动跟随本次 run 的停止请求。
         inputApi.bindExitCheck(exitRequested)
 
-        bridge.appendGlobal(ctx, globalApi)
-        bridge.appendGlobal(ctx, inputApi)
+        bridge.appendGlobal(ctx, globalApi, guardFor("global"))
+        bridge.appendGlobal(ctx, inputApi, guardFor("input"))
         registerNamespace(ctx, deviceApi, "device")
         registerNamespace(ctx, ConsoleApi(logBus, runId), "console")
         registerNamespace(
@@ -260,14 +274,38 @@ class ScriptApiEnvironment(
         require(ScriptApiCatalog.findNamespace(name) != null) {
             "脚本命名空间未登记到 ScriptApiCatalog: $name"
         }
-        bridge.addNamespace(ctx, target, name)
+        bridge.addNamespace(ctx, target, name, guardFor(name))
+    }
+
+    private var denialLogged: MutableSet<String> = mutableSetOf()
+
+    private fun guardFor(namespace: String): QuickJsBridge.JsCallGuard? {
+        val gate = capabilityGate ?: return null
+        return QuickJsBridge.JsCallGuard { method ->
+            val denial = gate.check(namespace, method)
+            if (denial != null) {
+                // 每个 (namespace, reason) 只记一次，避免脚本循环调用刷屏；不记录参数值。
+                synchronized(denialLogged) {
+                    val key = "$namespace:${denial.code}"
+                    if (denialLogged.add(key)) {
+                        logBus.warn("脚本能力被拒绝: $namespace().$method -> ${denial.code}")
+                    }
+                }
+                false
+            } else {
+                true
+            }
+        }
     }
 
     private fun allowed(needs: Set<String>?, namespace: String): Boolean {
-        if (needs == null) return true
+        if (needs == null) {
+            // 旧脚本未写 @need：保持全部暴露，但仍经过运行时闸门（撤销 / run 存活）。
+            return capabilityGate?.allows(namespace) ?: true
+        }
         // 注册前已由 registerNamespace 校验存在；这里再失败关闭，避免目录被误删后
         // 把命名空间当作 always-on 继续暴露。
         val need = ScriptApiCatalog.findNamespace(namespace)?.need ?: return false
-        return need in needs
+        return need in needs && (capabilityGate?.allows(namespace) ?: true)
     }
 }

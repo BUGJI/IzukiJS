@@ -811,6 +811,8 @@ file.cancel        {transfer_id, direction:"download"}
 
 ## 14. 安全模型
 
+完整的 MCP / 远程 / 脚本信任边界与审计限流评估见 [SECURITY.md](SECURITY.md)。
+
 ### 14.1 威胁模型
 
 | 威胁 | 缓解 |
