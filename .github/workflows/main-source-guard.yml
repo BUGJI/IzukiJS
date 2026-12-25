@@ -1,0 +1,33 @@
+name: Main Source Guard
+
+# main 分支只允许通过来自本仓库 dev 分支的 Pull Request 合并。
+# 配合 main 分支保护规则中的必需检查 `main-from-dev` 生效。
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, synchronize, reopened, edited ]
+
+permissions:
+  contents: read
+
+jobs:
+  main-from-dev:
+    name: main-from-dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify pull request source is dev
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          echo "PR source: ${HEAD_REPO}:${HEAD_REF} -> ${BASE_REF}"
+          if [ "${BASE_REF}" != "main" ]; then
+            echo "::error::This guard only applies to pull requests targeting main."
+            exit 1
+          fi
+          if [ "${HEAD_REPO}" != "${REPO}" ] || [ "${HEAD_REF}" != "dev" ]; then
+            echo "::error::main 只能从本仓库的 dev 分支合并，当前来源为 ${HEAD_REPO}:${HEAD_REF}。"
+            exit 1
+          fi
