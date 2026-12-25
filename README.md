@@ -7,33 +7,50 @@
 > 后缀 -js 表明它仍可以用 JavaScript 编写脚本，并且让同一份脚本更通用
 
 基于 Kotlin / Jetpack Compose 的 Android 自动化脚本运行环境。用 JavaScript（QuickJS）编写脚本，
-组合**无障碍 / Shizuku / 无线调试 / Root / 蓝牙 HID** 多种控制后端驱动设备，内置找图找色、OCR 与 AI Agent 脱困能力。
-
-> 交流群 [1081037168](https://qm.qq.com/q/88YNoznH5m) 随时欢迎进来玩，反馈BUG 或者 新功能建议 也可以到这里提
+组合**无障碍 / Shizuku / 无线调试 / Root / 蓝牙 HID / USB HID** 多种控制后端驱动设备，内置找图找色、OCR 与 AI Agent 脱困能力。
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/BUGJI/IzukiJS?sort=semver&label=Release)](https://github.com/BUGJI/IzukiJS/releases)
-[![Platform](https://img.shields.io/badge/Platform-Android%2028%2B-green.svg)]()
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple.svg)]()
+![Platform](https://img.shields.io/badge/Platform-Android%2028%2B-green.svg)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-purple.svg)
+[![Group](https://img.shields.io/badge/交流群-1081037168-red)](https://qm.qq.com/q/88YNoznH5m)
+
+[特性](#特性) · [快速开始](#快速开始) · [文档](#文档) · [反馈与交流](#反馈与交流)
 
 ## 界面预览
 
 <p align="center">
-  <img src="docs/images/run.png" width="22%" alt="运行页" />
-  <img src="docs/images/editor.png" width="22%" alt="脚本编辑器" />
-  <img src="docs/images/logs.png" width="22%" alt="日志页" />
-  <!-- TODO: 设置页已重排，当前截图为旧版占位，待补拍 -->
-  <img src="docs/images/settings.png" width="22%" alt="设置页" />
+  <img src="docs/images/run.png" width="28%" alt="运行页" />
+  <img src="docs/images/editor.png" width="28%" alt="脚本编辑器" />
+  <img src="docs/images/logs.png" width="28%" alt="日志页" />
 </p>
 
 <p align="center">
-  <sub>运行状态与能力 / 脚本编辑器 / 分级日志 / 全局设置</sub>
+  <sub>运行状态与能力 / 脚本编辑器 / 分级日志</sub>
 </p>
 
 ## 特性
 
-- **多控制后端，能力协商与降级**：无障碍、Shizuku、无线调试、Root、蓝牙 HID 统一抽象为 `Capability`，
-  可全局或按能力指定优先级，自动选择当前真正可用的后端。
+### 控制与输入
+
+- **多控制后端，能力协商与降级**：无障碍、Shizuku、无线调试、Root、蓝牙 HID 与 USB HID 统一抽象为
+  `Capability`，可全局或按能力指定优先级，自动选择当前真正可用的后端。
+- **混合控制**：推荐「无障碍读控件树 + HID / Shizuku / 无线调试 注入输入」——读界面与发指令各取所长。
+- **蓝牙 HID 注入**：通过外部 HID 硬件（如 ESP32 数位板狗，固件见
+  [IzukiJS_HID](https://github.com/BUGJI/IzukiJS_HID)）以真实硬件事件控制设备，适用于需要硬件级输入的场景。
+- **USB HID 注入**：通过数据线连接兼容固件的 USB HID 板（固件见
+  [IzukiJS_USB](https://github.com/jokezc/IzukiJS_USB)），兼容老 OTG 固件与通用 HID 固件，
+  支持点击 / 长按 / 滑动，通用 HID 固件还支持按键与文本注入。
+- **持续录屏截图**：一次授权常驻，为截图 / 找图 / OCR 提供无限屏幕帧，绕开无障碍截图限制。
+- **后台虚拟屏与画中画**：在 Shizuku 特权进程创建的虚拟屏上运行目标应用，主屏可正常使用；
+  分辨率可在设置中自定义，后台运行中停在运行页按 Home 可缩为系统画中画预览；「运行状态」页
+  可查看虚拟屏状态、实时预览并直接点击 / 长按 / 滑动操作。脚本通过
+  `// @need virtualscreen` / `virtualScreen.*` 使用，并可用 `target` / `capture` 在
+  虚拟屏与主屏之间显式切换捕获和输入目标。脚本结束默认销毁本次启动的虚拟屏，也可关闭
+  「脚本运行结束后自动销毁」以跨脚本保留。
+
+### 脚本与识别
+
 - **JavaScript 脚本运行时**：基于 QuickJS，每个脚本独立运行时；提供输入、`device` / `app` /
   `selector` / `shell` / `images` / `ocr` / `notify` / `push` / `fs` / `http` / `clipboard` /
   `permissions` / `sensors` / `storages` / `dialogs` / `ai` 等接口，并支持用 `// @need` 只暴露脚本真正需要的能力。
@@ -45,40 +62,36 @@
   `package.json` 的 `main` 解析 `require`；编辑器可切换入口与项目文件，并支持整体导出。
 - **可配置脚本目录**：默认使用应用私有目录，也可切换到共享存储；脚本与项目分别位于
   `scripts/` 与 `projects/` 子目录，切换时可选复制现有脚本（不覆盖同名文件），运行中禁止切换。
-- **混合控制**：推荐「无障碍读控件树 + HID/Shizuku/无线调试 注入输入」——读界面与发指令各取所长。
 - **视觉能力**：OpenCV 找图 / 找色 / 特征匹配，统一 `images.recognize()` 参数模型支持
   ROI、绿色掩码、HSV、排序与 And/Or 链式识别；本地 MLKit 中文 OCR 或在线 OCR
   （百度 / Google Vision / 自定义），在线失败自动回退本地；可选 ONNX Runtime 本地分类与
   YOLOv8/v11 目标检测。
-- **持续录屏截图**：一次授权常驻，为截图 / 找图 / OCR 提供无限屏幕帧，绕开无障碍截图限制。
-- **后台虚拟屏与画中画**：在 Shizuku 特权进程创建的虚拟屏上运行目标应用，主屏可正常使用；
-  分辨率可在设置中自定义，后台运行中停在运行页按 Home 可缩为系统画中画预览；「运行状态」页
-  可查看虚拟屏状态、实时预览并直接点击 / 长按 / 滑动操作。脚本通过
-  `// @need virtualscreen` / `virtualScreen.*` 使用，并可用 `target` / `capture` 在
-  虚拟屏与主屏之间显式切换捕获和输入目标。脚本结束默认销毁本次启动的虚拟屏，也可关闭
-  「脚本运行结束后自动销毁」以跨脚本保留。
 - **AI Agent 脱困**：脚本卡住时交给 OpenAI 兼容模型观察屏幕并操作设备；支持原生 function calling，
   不支持时自动降级为提示词协议。
+
+### 自动化与扩展
+
 - **MCP 服务器**：把设备读屏与控制能力以 Model Context Protocol 暴露给外部 AI 客户端
   （Claude Desktop / Cursor / Cline），支持局域网 / 仅本机监听、令牌鉴权与工具级开关；
   提供运行脚本、读日志、截图资源与脱敏审计日志。
-- **蓝牙 HID 注入**：通过外部 HID 硬件（如 ESP32 数位板狗，固件见
-  [IzukiJS_HID](https://github.com/BUGJI/IzukiJS_HID)）以真实硬件事件控制设备，适用于需要硬件级输入的场景。
 - **通知系统**：脚本用 `push.send()` 主动发送，手动 / 定时 / 编排 / MCP 运行结果自动通知；
   支持本地系统通知、Webhook、Bark、Telegram、ntfy，以及钉钉群/企业机器人、企微群机器人、
   飞书群机器人、Server酱、PushPlus、Gotify 多渠道与分级过滤，默认仅失败提醒，编排默认只发汇总。
 - **系统能力扩展**：按需开启通知监听（`notify.*` 读取 / 等待新通知 / 清除 / 点击 / 删除）、
-  Toast 读取（`notify.toasts()`，走无障碍）与脚本运行进度通知
-  （`notify.progress`，Android 16+ 支持分段、节点、颜色与实时更新，低版本自动降级）、使用情况访问
-  （`app.foreground()` 等前台与使用记录）、应用列表（`app.list()` 枚举已安装应用）、全部文件访问
-  （`fs.*` 读写共享存储）、脚本网络（`http.*`，默认关闭，可配域名白名单）；脚本运行期可保持唤醒
-  （可选点亮屏幕），Shizuku / Root 下可选用滑动、PIN 或锁屏录制的图案 / 手势自主解锁设备
-  （无线调试提供 Shell 回退，可靠性低于 Shizuku），
+  Toast 读取（`notify.toasts()`，走无障碍）、使用情况访问（`app.foreground()` 等前台与使用记录）、
+  应用列表（`app.list()` 枚举已安装应用）、全部文件访问（`fs.*` 读写共享存储）、脚本网络
+  （`http.*`，默认关闭，可配域名白名单）与修改系统设置。
+- **运行辅助与快捷控制**：脚本运行进度通知（`notify.progress`，Android 16+ 支持分段、节点、颜色与
+  实时更新，低版本自动降级）；脚本运行期可保持唤醒（可选点亮屏幕）；Shizuku / Root 下可选用
+  滑动、PIN 或锁屏录制的图案 / 手势自主解锁设备（无线调试提供 Shell 回退，可靠性低于 Shizuku）；
   并支持快捷磁贴一键运行固定脚本。
 - **调试与工具**：布局分析器生成选择器代码、可拖动调试悬浮窗（布局 / OCR 坐标叠加）、
   悬浮控制条、定时任务（Cron / 充电 / Wi-Fi / 解锁触发、条件过滤、失败重试）、快捷磁贴、
   日志分文件存储与自动清理；脚本编辑器支持 API 补全、标签、版本历史、从光标处运行与
   变量 / 状态查看，运行支持超时与死循环中断。
+
+### 界面与数据
+
 - **中英双语界面**：内置简体中文与英文，跟随系统语言自动切换。
 - **配置备份**：AI / OCR / 控制 / 截图 / 脚本网络 / 日志 / 运行时 / 语言 / 开发者 / MCP / 磁贴 /
   通知与编辑器偏好一键导出导入，敏感密钥经 Android Keystore 加密。导出文件含明文密钥，不含脚本与录制文件。
@@ -102,7 +115,7 @@ Izuki JS 是一个面向个人设备自动化与无障碍场景的实验性运�
 
 ## 控制模式与能力
 
-无障碍 / Shizuku / 无线调试 / Root / 蓝牙 HID 统一按**能力**协商，可混合使用：
+无障碍 / Shizuku / 无线调试 / Root / 蓝牙 HID / USB HID 统一按**能力**协商，可混合使用：
 例如无障碍读控件树，HID / Shizuku / 无线调试注入输入。
 
 完整能力矩阵、授权方式、风险、手势 / 按键限制与截图来源见
@@ -114,8 +127,8 @@ Izuki JS 是一个面向个人设备自动化与无障碍场景的实验性运�
 
 除控制后端外，「权限与能力」页还集中了通知权限、悬浮窗、通知监听（`notify.*`）、
 使用情况访问（`app.foreground()` 等）、应用列表（`app.list()`）、全部文件访问（`fs.*`）、
-蓝牙、本地网络、精确闹钟、安装未知应用与后台保活；保持唤醒 / 点亮屏幕、锁屏自主解锁与
-快捷磁贴仍在「设置」页（详见 [`docs/TOOLS.md`](docs/TOOLS.md)）。
+蓝牙、本地网络、精确闹钟、安装未知应用、修改系统设置与后台保活；保持唤醒 / 点亮屏幕、
+锁屏自主解锁与快捷磁贴仍在「设置」页（详见 [`docs/TOOLS.md`](docs/TOOLS.md)）。
 
 脚本内可用 `permissions.*` 查询就绪状态，详见 [`docs/SCRIPT_API.md`](docs/SCRIPT_API.md)。
 
@@ -147,7 +160,7 @@ Izuki JS 是一个面向个人设备自动化与无障碍场景的实验性运�
 #### 环境要求
 
 - Android 9（API 28）及以上
-- 构建：JDK 17（运行 Gradle 所需；源码兼容级别为 Java 11）、Android SDK（`compileSdk 37.1`）、
+- 构建：JDK 17（运行 Gradle 与源码 / 目标兼容级别均为 Java 17）、Android SDK（`compileSdk 37.1`）、
   Android NDK `27.1.12297006`、CMake `3.22.1`（用于 QuickJS 中断回调的 JNI 垫片）
 
 #### 构建
@@ -179,9 +192,13 @@ cd IzukiJS
    - **无线调试**：Android 11+，开启开发者选项 → 无线调试；Android 17+ 先允许本地网络权限，
      再点「开始配对（通知输入）」并在通知栏输入系统显示的配对码（无需安装 Shizuku）。
    - **Root**：检测 Root 并通过 `su` 授权。
-   - **蓝牙 HID**：扫描并连接外部 HID 数位板狗。
-   - **附加能力**：分为系统权限（通知权限、悬浮窗、蓝牙、本地网络、精确闹钟、安装未知应用、后台保活）
-     与脚本能力（应用列表、脚本网络）。
+   - **蓝牙 HID**：扫描并连接外部 HID 数位板狗（固件见
+     [IzukiJS_HID](https://github.com/BUGJI/IzukiJS_HID)）。
+   - **USB HID**：将兼容固件的 USB HID 板用数据线连接到手机（需支持 USB 主机模式；固件见
+     [IzukiJS_USB](https://github.com/jokezc/IzukiJS_USB)），在「权限与能力 → 操作」的
+     「USB HID」卡片点「连接 USB」并在系统弹窗中允许访问。
+   - **附加能力**：分为系统权限（通知权限、悬浮窗、蓝牙、本地网络、精确闹钟、安装未知应用、
+     修改系统设置、后台保活）与脚本能力（应用列表、脚本网络）。
    - 运行超时、保持唤醒、快捷磁贴与自主解锁请到「设置」页配置；通知权限与悬浮窗也可在本页授权。
 
 2. 需要无限截图时，在「权限与能力」中授权「屏幕捕获」一次并开始。
@@ -235,6 +252,7 @@ if (ai.available()) {
 | [`docs/LEGACY_COMPAT.md`](docs/LEGACY_COMPAT.md) | AutoX / AutoJs6 / Auto.js 旧脚本迁移：兼容模式、支持范围与诊断 CLI |
 | [`docs/TOOLS.md`](docs/TOOLS.md) | 工具与权限说明：控制模式、持续录屏、调试悬浮窗、定时任务、日志 |
 | [`docs/CONTROL_MODES.md`](docs/CONTROL_MODES.md) | 控制模式能力矩阵、授权风险、手势 / 按键限制 |
+| [`docs/CAPABILITY_SECURITY.md`](docs/CAPABILITY_SECURITY.md) | 脚本能力风险分级、敏感 API 映射、运行时闸门与撤销 / 拒绝语义 |
 | [`docs/MCP.md`](docs/MCP.md) | MCP 服务器：启用、客户端配置、工具与资源、安全说明 |
 | [`docs/BLE_HID_PROTOCOL.md`](docs/BLE_HID_PROTOCOL.md) | 蓝牙 HID 控制协议：GATT 服务、帧格式、坐标映射、连接流程 |
 
@@ -245,7 +263,9 @@ if (ai.available()) {
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 环境、构建、测试、代码风格、提交与 PR |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 分层、包职责、脚本运行链路、数据与线程模型 |
 | [`docs/EXTENDING.md`](docs/EXTENDING.md) | 新增控制后端、脚本 API、MCP 工具、pipeline 识别 / 动作 |
+| [`docs/CAPABILITY_CONTRACT.md`](docs/CAPABILITY_CONTRACT.md) | 传输无关的控制后端能力契约、发现 / 失败语义与一致性套件 |
 | [`docs/TESTING.md`](docs/TESTING.md) | 测试分层、现有覆盖、录制回放回归、设备矩阵 |
+| [`docs/DEVICE_MATRIX.md`](docs/DEVICE_MATRIX.md) | 真机兼容性矩阵、场景清单、结果模板与最小冒烟流程 |
 | [`docs/RELEASING.md`](docs/RELEASING.md) | 版本号、签名、CI、Release 流程 |
 | [`docs/PERF.md`](docs/PERF.md) | 性能基线：指标含义、采集开关、对比场景与 adb 查看方式 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 版本变更记录 |
@@ -262,6 +282,7 @@ app/src/main/java/com/benton/izukijs/
 │   ├── shizuku/        # Shizuku
 │   ├── root/           # Root
 │   ├── hid/            # 蓝牙 HID（协议 / GATT 客户端 / 控制器）
+│   ├── usb/            # USB HID（兼容固件见 IzukiJS_USB）
 │   ├── record/         # 操作录制 / 回放
 │   └── shell/          # 命令后端
 ├── runtime/       # QuickJS 运行时与脚本 API 绑定（runtime/api）
@@ -277,8 +298,11 @@ app/src/main/java/com/benton/izukijs/
 ├── notification/  # 本地通知与远程推送渠道
 ├── update/        # 应用内更新
 ├── data/          # 脚本仓库、历史、环境变量、编辑器设置
+├── developer/     # 开发者选项与运行时调试参数
 ├── backup/        # 配置导出 / 导入 / 重置
 ├── security/      # 密钥加密
+├── di/            # Koin 依赖注入与容器模块
+├── i18n/          # 中英文本地化与语言切换
 ├── core/          # 日志、性能、网络、权限、存储等基础设施
 ├── ui/            # Compose 界面（run / scripts / editor / settings / pip / ...）
 └── model/         # ControlMode / Capability 等
@@ -286,6 +310,8 @@ app/src/main/java/com/benton/izukijs/
 app/src/main/cpp/  # QuickJS 中断回调 JNI 垫片
 app/src/main/assets/runtime/prelude.js  # 脚本门面层
 ```
+
+仓库根目录还包含 `tools/autojs-compat/`（Auto.js 旧脚本诊断 CLI）与 `scripts/`（版本与文档检查脚本）。
 
 完整包职责、关键链路与持久化位置见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
@@ -306,6 +332,12 @@ app/src/main/assets/runtime/prelude.js  # 脚本门面层
   完整说明见 [`docs/MCP.md`](docs/MCP.md)。
 - **锁屏凭据**：自主解锁的 PIN 与锁屏录制结果使用 Android Keystore 加密，仅保存在本机，
   不写入日志，也不参与系统自动备份或配置导出。
+
+## 反馈与交流
+
+- 遇到问题或有新功能建议，欢迎提交 [Issue](https://github.com/BUGJI/IzukiJS/issues)。
+- 欢迎加入交流群 [1081037168](https://qm.qq.com/q/88YNoznH5m) 一起讨论。
+- 想参与贡献请先阅读 [`CONTRIBUTING.md`](CONTRIBUTING.md) 与 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
 
 ## 许可证
 
