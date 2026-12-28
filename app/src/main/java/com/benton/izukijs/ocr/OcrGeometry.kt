@@ -19,37 +19,31 @@ object OcrGeometry {
         if (imageWidth <= 0 || imageHeight <= 0) {
             return OcrSanitizeResult(emptyList(), clamped = 0, dropped = blocks.size)
         }
-        val out = ArrayList<OcrBlock>(blocks.size)
+        // 常规帧没有异常坐标，直接复用原列表。遇到首个异常块时才拷贝有效前缀。
+        var out: ArrayList<OcrBlock>? = null
         var clamped = 0
         var dropped = 0
-        blocks.forEach { block ->
-            if (block.right <= block.left || block.bottom <= block.top) {
-                dropped++
-                return@forEach
-            }
+        for ((index, block) in blocks.withIndex()) {
             val left = block.left.coerceIn(0, imageWidth)
             val top = block.top.coerceIn(0, imageHeight)
             val right = block.right.coerceIn(0, imageWidth)
             val bottom = block.bottom.coerceIn(0, imageHeight)
-            if (right <= left || bottom <= top) {
-                dropped++
-                return@forEach
+            val invalid = right <= left || bottom <= top
+            if (!invalid && left == block.left && top == block.top && right == block.right && bottom == block.bottom) {
+                out?.add(block)
+                continue
             }
-            val outOfBounds = left != block.left ||
-                top != block.top ||
-                right != block.right ||
-                bottom != block.bottom
-            if (outOfBounds) clamped++
-            out.add(
-                block.copy(
-                    left = left,
-                    top = top,
-                    right = right,
-                    bottom = bottom,
-                    suspicious = block.suspicious || outOfBounds,
-                ),
-            )
+            if (out == null) {
+                out = ArrayList(blocks.size)
+                out.addAll(blocks.subList(0, index))
+            }
+            if (invalid) {
+                dropped++
+            } else {
+                clamped++
+                out.add(block.copy(left = left, top = top, right = right, bottom = bottom, suspicious = true))
+            }
         }
-        return OcrSanitizeResult(out, clamped, dropped)
+        return OcrSanitizeResult(out ?: blocks, clamped, dropped)
     }
 }

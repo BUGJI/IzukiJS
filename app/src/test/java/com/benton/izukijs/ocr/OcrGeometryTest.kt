@@ -2,6 +2,7 @@ package com.benton.izukijs.ocr
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,15 +20,30 @@ class OcrGeometryTest {
 
     @Test
     fun blocksInsideImageAreUnchanged() {
+        val blocks = listOf(OcrBlock("ok", 10, 20, 100, 60))
         val result = OcrGeometry.sanitize(
-            listOf(OcrBlock("ok", 10, 20, 100, 60)),
+            blocks,
             imageWidth = 1200,
             imageHeight = 2670,
         )
-        assertEquals(1, result.blocks.size)
+        assertSame(blocks, result.blocks)
         assertEquals(0, result.clamped)
         assertEquals(0, result.dropped)
         assertFalse(result.blocks.first().suspicious)
+    }
+
+    @Test
+    fun copiesOnlyClampedBlocksAndKeepsPrefixAndSuffixInOrder() {
+        val first = OcrBlock("first", 0, 0, 10, 10, suspicious = true)
+        val last = OcrBlock("last", 2, 3, 7, 8)
+        val mixed = listOf(first, first.copy(right = 0), first.copy(left = -1), last)
+        val result = OcrGeometry.sanitize(mixed, 10, 10)
+        assertEquals(1, result.dropped)
+        assertEquals(1, result.clamped)
+        assertSame(first, result.blocks.first())
+        assertEquals(first, result.blocks[1])
+        assertSame(last, result.blocks.last())
+        assertEquals(-1, mixed[2].left)
     }
 
     @Test
