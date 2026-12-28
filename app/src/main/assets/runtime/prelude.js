@@ -252,13 +252,18 @@
       );
       try { return JSON.parse(raw); } catch (e) { return []; }
     };
+    var __findImageInRaw = images.findImageInRaw;
+    images.findImageInRaw = function (screenPath, template, threshold, region) {
+      return region == null
+        ? __findImageInRaw(screenPath, template, threshold)
+        : images.findImageInRegionRaw(screenPath, template, threshold, __regionJson(region));
+    };
     var __findColorInRaw = images.findColorInRaw;
-    images.findColorInRaw = function (screenPath, color, threshold) {
-      var raw = __findColorInRaw(
-        screenPath,
-        color,
-        (threshold == null ? 4 : threshold)
-      );
+    images.findColorInRaw = function (screenPath, color, threshold, region) {
+      var thr = threshold == null ? 4 : threshold;
+      var raw = region == null
+        ? __findColorInRaw(screenPath, color, thr)
+        : images.findColorInRegionRaw(screenPath, color, thr, __regionJson(region));
       if (!raw) return null;
       var p = raw.split(',');
       return { x: parseInt(p[0], 10), y: parseInt(p[1], 10) };

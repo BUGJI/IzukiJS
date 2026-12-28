@@ -8,6 +8,49 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const asset = path.resolve(here, "../../../app/src/main/assets/runtime/compat/autojs6-core.js");
 const source = fs.readFileSync(asset, "utf8");
 
+// 按实际加载顺序跑两层 JS。两个目标都存在时必须由原生入口先限制区域，不能事后过滤首个结果。
+{
+  const bridge = [];
+  const points = [[10, 20], [82, 41]];
+  function lookup(type, value, threshold, json) {
+    const region = json ? JSON.parse(json) : {};
+    bridge.push([type, value, threshold, region]);
+    const { x = 0, y = 0, width = 100, height = 50 } = region;
+    const hit = points.find(([px, py]) => px >= x && px < x + width && py >= y && py < y + height);
+    return hit ? hit.join(",") + (type === "image" ? ",0.95" : "") : null;
+  }
+  const color = (_path, value, threshold, json) => lookup("color", value, threshold, json);
+  const template = (_path, value, threshold, json) => lookup("image", value, threshold, json);
+  const ctx = vm.createContext({
+    images: {
+      sizeRaw: () => '{"width":100,"height":50}',
+      findColorInRaw: color, findColorInRegionRaw: color,
+      findImageInRaw: template, findImageInRegionRaw: template,
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.resolve(here, "../../../app/src/main/assets/runtime/prelude.js"), "utf8"), ctx);
+  vm.runInContext(source, ctx);
+  const { images, colors } = ctx;
+  const img = images.read("/img.png");
+  const region = [75, 35, 25, 15];
+  assert.equal(images.findColor(img, colors.RED, { region, threshold: 0 }).x, 82);
+  assert.deepEqual(bridge.at(-1), ["color", "#FFFF0000", 0, { x: 75, y: 35, width: 25, height: 15 }]);
+  assert.equal(images.findImageInRegion(img, "/tpl.png", { x: 75, y: 35, w: 25, h: 15 }, { threshold: 0.9 }).y, 41);
+  assert.deepEqual(bridge.at(-1), ["image", "/tpl.png", 0.9, { x: 75, y: 35, width: 25, height: 15 }]);
+  assert.equal(images.findImageInRegion(img, "/tpl.png", 75, 35, 25, 15, 0.7).x, 82);
+  assert.equal(bridge.at(-1)[2], 0.7);
+  assert.equal(images.findImage(img, "/tpl.png", { region: [75, 35] }).confidence, 0.95);
+  assert.equal(images.findColor(img, colors.RED, { region: [50, 1, 20, 20] }), null);
+  assert.equal(images.findColor(img, colors.RED).x, 10);
+  assert.equal(images.findImage(img, "/tpl.png").x, 10);
+  const count = bridge.length;
+  for (const invalid of [[], [1], [1, 2, 0, 3], [1, 2, 3, -1], { x: NaN }, {}, "oops"]) {
+    assert.equal(images.findColor(img, colors.RED, { region: invalid }), null);
+    assert.equal(images.findImageInRegion(img, "/tpl.png", invalid), null);
+  }
+  assert.equal(bridge.length, count);
+}
+
 const calls = [];
 const files = new Map([["/a.txt", "line1\nline2\n"], ["/img.png", ""]]);
 const pendingEvents = [];
@@ -482,6 +525,18 @@ assert.equal(found.confidence, 0.95);
 const foundColor = sandbox.images.findColor(image, "#ff0000", {});
 assert.equal(foundColor.x, 30);
 assert.equal(foundColor.y, 40);
+assert.equal(calls.at(-1)[2], "#ff0000");
+for (const [color, expected] of [
+  [sandbox.colors.RED, "#FFFF0000"],
+  [sandbox.colors.WHITE, "#FFFFFFFF"],
+  [sandbox.colors.BLACK, "#FF000000"],
+  [sandbox.colors.BLUE, "#FF0000FF"],
+  [sandbox.images.pixel(image, 1, 2), "#FF112233"],
+  [0, "#00000000"],
+]) {
+  sandbox.images.findColor(image, color, { threshold: 7 });
+  assert.deepEqual(calls.at(-1), ["images.findColorInRaw", "/img.png", expected, 7]);
+}
 assert.equal(sandbox.images.getSize(image).width, 100);
 assert.equal(sandbox.images.pixel(image, 1, 2), 0xFF112233 | 0);
 assert.equal(sandbox.colors.parseColor("#ff0000"), sandbox.colors.RED);

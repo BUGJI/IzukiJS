@@ -911,7 +911,26 @@
     var nativeImages = root.images;
     var nativeFindImage = nativeImages.findImage;
     var nativeFindColor = nativeImages.findColor;
-    var regionWarned = false;
+    // 兼容 [x,y,w,h] 和对象区域。缺省宽高延伸到图像边缘，非法区域不能退回整图。
+    function imageRegion(value) {
+      if (!value || typeof value !== 'object') return null;
+      if (Array.isArray(value)) {
+        if (value.length < 2 || value.length > 4) return null;
+        if (value[0] == null || value[1] == null) return null;
+        value = { x: value[0], y: value[1], width: value[2], height: value[3] };
+      }
+      var x = value.x, y = value.y;
+      var w = value.width === undefined ? value.w : value.width;
+      var h = value.height === undefined ? value.h : value.height;
+      if (x === undefined && y === undefined && w === undefined && h === undefined) return null;
+      function valid(n) { return Number.isInteger(n) && n >= -2147483648 && n <= 2147483647; }
+      if (x === undefined) x = 0;
+      if (y === undefined) y = 0;
+      if (!valid(x) || !valid(y)) return null;
+      if (w !== undefined && (!valid(w) || w <= 0)) return null;
+      if (h !== undefined && (!valid(h) || h <= 0)) return null;
+      return { x: x, y: y, width: w, height: h };
+    }
 
     function imagePath(image) {
       if (!image) return null;
@@ -1028,11 +1047,9 @@
         ? 0.8
         : (typeof third === 'number' ? Number(third) : Number(options.threshold));
       if (!isFinite(threshold)) threshold = 0.8;
-      if (options.region && !regionWarned) {
-        regionWarned = true;
-        warn('images.findImage 的 region 暂不限制到图片内，按整张图片搜索');
-      }
-      var raw = nativeImages.findImageInRaw(screen, template, threshold);
+      var region = imageRegion(options.region);
+      if (options.region != null && !region) return null;
+      var raw = nativeImages.findImageInRaw(screen, template, threshold, region);
       if (!raw) return null;
       var parts = String(raw).split(',');
       return {
@@ -1043,6 +1060,11 @@
     };
 
     nativeImages.findImageInRegion = function (image, template, region, options) {
+      if (typeof region === 'number') {
+        region = [region, options, arguments[4], arguments[5]];
+        options = { threshold: arguments[6] };
+      }
+      if (region == null) return null;
       var merged = {};
       if (options && typeof options === 'object') {
         for (var key in options) merged[key] = options[key];
@@ -1063,7 +1085,12 @@
         ? 4
         : (typeof third === 'number' ? Number(third) : Number(options.threshold));
       if (!isFinite(threshold)) threshold = 4;
-      return nativeImages.findColorInRaw(screen, String(second), threshold);
+      // colors.* 和 images.pixel 返回有符号 ARGB。原生入口接收十六进制文本。
+      if (typeof second === 'number' && !Number.isInteger(second)) return null;
+      var color = typeof second === 'number' ? root.colors.toHex(second, 8) : String(second);
+      var region = imageRegion(options.region);
+      if (options.region != null && !region) return null;
+      return nativeImages.findColorInRaw(screen, color, threshold, region);
     };
 
     nativeImages.captureScreen = function () {

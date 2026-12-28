@@ -63,6 +63,7 @@ gauge log.buffer=200
 | `image.findImage` / `image.findColor` / `image.findColorRegions` | 找图 / 找色 / 区域找色整体耗时 |
 | `image.findImage.hit` / `image.findImage.miss` | 找图命中 / 未命中次数 |
 | `image.findColor.hit` / `image.findColor.miss` | 找色命中 / 未命中次数 |
+| `image.findColor.direct` | 持续录屏直接读取小区域像素的次数，包含单点和多点查找 |
 | `image.matchTemplate` / `image.findColorScan` | OpenCV 模板匹配 / 像素扫描耗时 |
 | `image.matchBatch` | `images.matchBatch` 一批的匹配耗时（不含截图） |
 | `image.matchBatch.items` / `image.matchBatch.hit` / `image.matchBatch.miss` | 批量找图的总项数 / 有命中项数 / 无命中项数（含失败项） |
@@ -85,7 +86,7 @@ gauge log.buffer=200
 1. **空闲首页**：停留在运行页，不运行脚本。
 2. **日志页**：停留在日志页，脚本持续输出日志。
 3. **悬浮窗日志**：开启悬浮窗，运行输出日志的脚本，保持悬浮窗展开。
-4. **找色循环**：运行局部找色脚本，观察 `capture.screen` / `image.findColor`。
+4. **找色循环**：对比脚本总耗时、`capture.screen.read`、`capture.screen` 和 `image.findColor.direct`。持续录屏时，显式宽高且不超过 262,144 像素的区域可直接读取，扫描在截图锁外执行。虚拟屏、录制采样、截图时保留悬浮层等情况走常规截图。当前 `image.findColor` 包含取图和像素读取，`image.findColorScan` 仅统计扫描，跨版本请比较脚本总耗时。
 5. **虚拟屏预览**：后台脚本 + 虚拟屏页面预览 / 画中画。
 
 日志脚本示例：
