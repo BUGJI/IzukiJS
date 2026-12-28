@@ -443,6 +443,13 @@
         height: parseInt(p[3], 10)
       };
     };
+    ocr.findBatch = function (queries, options) {
+      if (!Array.isArray(queries) || !queries.length || queries.length > 64) return null;
+      try {
+        var raw = ocr.findBatchRaw(JSON.stringify(queries), JSON.stringify(options == null ? {} : options));
+        return raw ? JSON.parse(raw) : null;
+      } catch (e) { return null; }
+    };
     ocr.recognizeBlocks = function (options) {
       var raw = (options == null)
         ? ocr.recognizeBlocksJson()

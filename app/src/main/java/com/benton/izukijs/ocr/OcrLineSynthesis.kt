@@ -164,13 +164,38 @@ object OcrMatcher {
         if (!fuzzy) return emptyList()
         val fuzzyMatches = ArrayList<OcrLineMatch>()
         for (line in candidates) {
-            val best = bestDistance(normalizedQuery, normalize(line.text)) ?: continue
-            if (best <= maxDistance(normalizedQuery.length)) {
-                val similarity = 1.0 - best.toDouble() / normalizedQuery.length
-                fuzzyMatches.add(OcrLineMatch(line, fuzzy = true, similarity = similarity))
-            }
+            fuzzyMatch(normalizedQuery, line, normalize(line.text))?.let { fuzzyMatches.add(it) }
         }
         return fuzzyMatches
+    }
+
+    /** 每行只归一化一次。各词独立执行精确优先、按阅读顺序取首个匹配的规则。 */
+    internal fun findFirstBatch(
+        lines: List<OcrLine>,
+        queries: List<String>,
+        fuzzy: Boolean = true,
+        minConfidence: Double = 0.0,
+    ): List<OcrLineMatch?> {
+        val eligible = lines.filter { it.confidence == null || it.confidence >= minConfidence }
+        val texts = eligible.map { normalize(it.text) }
+        val keys = queries.map { normalize(it) }
+        // 包括未命中的词也只算一次，最后按原始位置展开。
+        val hits = keys.distinct().associateWith { key ->
+            if (key.isEmpty()) return@associateWith null
+            val exact = texts.indexOfFirst { it.contains(key) }
+            when {
+                exact >= 0 -> OcrLineMatch(eligible[exact])
+                !fuzzy -> null
+                else -> texts.indices.firstNotNullOfOrNull { i -> fuzzyMatch(key, eligible[i], texts[i]) }
+            }
+        }
+        return keys.map { hits[it] }
+    }
+
+    private fun fuzzyMatch(query: String, line: OcrLine, text: String): OcrLineMatch? {
+        val best = bestDistance(query, text) ?: return null
+        if (best > maxDistance(query.length)) return null
+        return OcrLineMatch(line, fuzzy = true, similarity = 1.0 - best.toDouble() / query.length)
     }
 
     fun normalize(text: String): String = text

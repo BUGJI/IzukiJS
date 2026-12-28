@@ -2,7 +2,6 @@ package com.benton.izukijs.runtime
 
 import android.content.Context
 import com.benton.izukijs.core.log.LogEntry
-import com.benton.izukijs.core.log.LogLevel
 import com.benton.izukijs.core.perf.PerfMetrics
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -59,31 +58,21 @@ class LogFileStore(
     fun sizeBytes(): Long = if (logFile.exists()) logFile.length() else 0L
 
     /**
-     * 返回日志尾部最近 [maxLines] 行，供 MCP 资源读取。最多读取尾部 64KB，
+     * 返回日志尾部 64 KiB 内最近 [maxLines] 个完整记录，供 MCP 资源读取，
      * 避免大日志整文件载入内存。
      */
     fun tail(maxLines: Int = 200): String = synchronized(lock) {
         flushLocked()
         if (!logFile.exists()) return ""
         runCatching {
-            RandomAccessFile(logFile, "r").use { raf ->
-                val length = raf.length()
-                val chunk = minOf(length, TAIL_MAX_BYTES).toInt()
-                val start = (length - chunk).coerceAtLeast(0L)
-                raf.seek(start)
-                val bytes = ByteArray((length - start).toInt())
-                raf.readFully(bytes)
-                var lines = String(bytes, Charsets.UTF_8).split('\n')
-                if (start > 0L && lines.size > 1) lines = lines.drop(1)
-                lines.takeLast(maxLines).joinToString("\n").trimEnd()
-            }
+            LogTail.read(logFile, TAIL_MAX_BYTES, maxLines).trimEnd()
         }.getOrDefault("")
     }
 
     /**
      * 按级别 / 时间 / 关键字过滤日志尾部。
      *
-     * 只读取尾部 [QUERY_MAX_BYTES]，避免大日志整文件载入；过滤后仍按时间正序输出。
+     * 只匹配尾部 [QUERY_MAX_BYTES] 内的完整行，过滤后仍按时间正序输出。
      */
     fun query(
         maxLines: Int = 200,
@@ -93,45 +82,15 @@ class LogFileStore(
     ): String = synchronized(lock) {
         flushLocked()
         if (!logFile.exists()) return ""
-        val minOrdinal = level?.trim()?.takeIf { it.isNotBlank() }
-            ?.let { name -> LogLevel.entries.firstOrNull { it.name.equals(name, ignoreCase = true) } }
-            ?.ordinal
         runCatching {
-            RandomAccessFile(logFile, "r").use { raf ->
-                val length = raf.length()
-                val chunk = minOf(length, QUERY_MAX_BYTES).toInt()
-                val start = (length - chunk).coerceAtLeast(0L)
-                raf.seek(start)
-                val bytes = ByteArray((length - start).toInt())
-                raf.readFully(bytes)
-                var lines = String(bytes, Charsets.UTF_8).split('\n')
-                if (start > 0L && lines.size > 1) lines = lines.drop(1)
-                lines.asSequence()
-                    .mapNotNull { line -> line.toLogLine() }
-                    .filter { minOrdinal == null || it.level.ordinal >= minOrdinal }
-                    .filter { since <= 0L || it.time >= since }
-                    .filter { grep.isNullOrBlank() || it.message.contains(grep, ignoreCase = true) }
-                    .toList()
-                    .takeLast(maxLines.coerceIn(1, MAX_QUERY_LINES))
-                    .map { it.raw }
-                    .joinToString("\n")
-            }
+            LogTail.read(
+                logFile,
+                QUERY_MAX_BYTES,
+                maxLines.coerceIn(1, MAX_QUERY_LINES),
+                LogTail.filter(level, since, grep),
+            )
         }.getOrDefault("")
     }
-
-    private fun String.toLogLine(): LogLine? {
-        val first = indexOf('|')
-        if (first <= 0) return null
-        val second = indexOf('|', first + 1)
-        if (second <= first) return null
-        val time = substring(0, first).toLongOrNull() ?: return null
-        val level = LogLevel.entries.firstOrNull {
-            it.name.equals(substring(first + 1, second), ignoreCase = true)
-        } ?: return null
-        return LogLine(time, level, substring(second + 1), this)
-    }
-
-    private data class LogLine(val time: Long, val level: LogLevel, val message: String, val raw: String)
 
     /** 将当前日志复制到 [destination]，用于分享/导出。 */
     fun exportTo(destination: File): Boolean = synchronized(lock) {

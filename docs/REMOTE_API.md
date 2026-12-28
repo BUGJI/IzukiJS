@@ -426,7 +426,7 @@ X-Izuki-Protocol: 1
 | `system.info` | — | `device`（型号 / Android / 分辨率 / 旋转）、`battery`、`foreground`、`backends`、`virtual_screen`、`running_script` |
 | `system.capabilities` | — | `capabilities` `backends` `grants` `limits` |
 | `system.clock.sync` | `t1_ms` | `t2_ms` `t3_ms` |
-| `system.logs.tail` | `lines`(1~2000) `level` `since_ms` `grep` `run_id` | `lines` |
+| `system.logs.tail` | `lines`(1~2000，默认 200) `grep` | `lines`，先取末尾 64 KiB 内最近的完整记录，再按整行过滤。按级别、时间或运行 ID 查询可使用 MCP 的 `read_logs` |
 | `system.audit.tail` | `limit` `since_ms` | `entries`（已脱敏） |
 | `system.get_result` | `request_id` | 原操作结果 / `running` / `not_found` |
 | `system.list_operations` | `limit` | `operations[]` |
