@@ -902,6 +902,10 @@ while (true) {
 
 **找图 `TemplateMatch`**
 
+多个模板和区域共享按分数降序的去重顺序，同分按模板、区域、行和列的顺序处理。
+交集覆盖后一个候选框面积的 20% 以上（含）时跳过该候选。重复纹理挤满候选时会按需补查，
+多来源暂存的分数矩阵总计最多 16 MiB，超出预算的补查会在同一截图上重新匹配。
+
 ```js
 var hit = images.recognize({
   type: "TemplateMatch",
@@ -916,6 +920,9 @@ var hit = images.recognize({
 ```
 
 **找色 `ColorMatch`**
+
+启用 `connected` 后，`count` 表示最小连通域像素数，默认 1。若只关心大色块，可提高它以排除噪点。
+大量分散候选会通过空间网格缩小比较范围，仍按像素数优先、交集覆盖候选框面积至少 70% 的规则去重。
 
 ```js
 var hit = images.recognize({
@@ -974,6 +981,11 @@ var hit = images.recognize({
 
 `subName` 让后续子识别的 `roi` 可以填字符串，引用前一个子识别的结果框；
 `And` 要求全部命中，`Or` 命中第一个即返回；`boxIndex` 指定输出哪个子识别的框。
+
+同一次组合识别里，实际裁剪区域、`onlyRec` 和颜色过滤参数相同的 OCR 子条件可复用识别行。
+每个子条件仍独立执行置信度筛选、替换、正则匹配和排序。识别失败或颜色过滤异常回退时不缓存。
+最多保留 8 组、合计 1024 行和 65536 个 UTF-16 码元，超过预算的结果照常参与识别。
+下一次调用会重新识别。
 
 **神经网络 `NeuralNetworkClassify` / `NeuralNetworkDetect`**
 
