@@ -169,43 +169,93 @@ fun nmsByScore(
     minScore: Double = 0.0,
 ): List<VisionResult> {
     if (results.size <= 1) return results
-    val order = results.indices.sortedByDescending { results[it].score }
-    val suppressed = BooleanArray(results.size)
-    val out = ArrayList<VisionResult>(results.size)
-    for (i in order) {
-        if (suppressed[i]) continue
-        val first = results[i]
-        if (first.score < minScore) continue
-        out.add(first)
-        for (j in order) {
-            if (j == i || suppressed[j]) continue
-            val candidate = results[j]
-            val area = candidate.box.area
-            if (area <= 0) continue
-            if (intersectionArea(first.box, candidate.box) >= threshold * area) suppressed[j] = true
-        }
-    }
-    return out
+    return suppress(results.sortedByDescending { it.score }, threshold) { it.score < minScore }
 }
 
 /** 找色/特征匹配的按数量 NMS。 */
 fun nmsByCount(results: List<VisionResult>, threshold: Double = 0.7): List<VisionResult> {
     if (results.size <= 1) return results
-    val order = results.indices.sortedByDescending { results[it].count }
-    val suppressed = BooleanArray(results.size)
-    val out = ArrayList<VisionResult>(results.size)
-    for (i in order) {
-        if (suppressed[i]) continue
-        val first = results[i]
-        if (first.count <= 0) continue
-        out.add(first)
-        for (j in order) {
-            if (j == i || suppressed[j]) continue
-            val candidate = results[j]
-            val area = candidate.box.area
-            if (area <= 0) continue
-            if (intersectionArea(first.box, candidate.box) >= threshold * area) suppressed[j] = true
+    return suppress(results.sortedByDescending { it.count }, threshold) { it.count <= 0 }
+}
+
+/** 仅先前保留的框能抑制当前候选，稳定排序保证同分顺序与原遍历一致。 */
+private inline fun suppress(
+    ordered: List<VisionResult>,
+    threshold: Double,
+    skip: (VisionResult) -> Boolean,
+): List<VisionResult> {
+    val kept = ArrayList<VisionResult>(ordered.size)
+    val grid = if (threshold > 0.0) SuppressionGrid.create(ordered) else null
+    for (candidate in ordered) {
+        if (skip(candidate)) continue
+        val box = candidate.box
+        val area = box.area
+        if (area > 0) {
+            val required = threshold * area
+            val suppressed = grid?.overlaps(box, required)
+                ?: kept.any { intersectionArea(it.box, box) >= required }
+            if (suppressed) continue
+        }
+        kept.add(candidate)
+        grid?.add(box)
+    }
+    return kept
+}
+
+/** 网格只缩小搜索范围，真正的抑制条件仍是交集覆盖候选框自身的比例。 */
+private class SuppressionGrid(private val columns: Int, rows: Int) {
+    private val buckets = arrayOfNulls<MutableList<Box>>(columns * rows)
+
+    private inline fun forCells(box: Box, visit: (Int) -> Unit) {
+        val left = box.left shr SHIFT
+        val right = (box.right - 1) shr SHIFT
+        for (y in (box.top shr SHIFT)..((box.bottom - 1) shr SHIFT)) {
+            val start = y * columns
+            for (x in left..right) visit(start + x)
         }
     }
-    return out
+
+    fun overlaps(box: Box, required: Double): Boolean {
+        forCells(box) { cell ->
+            val entries = buckets[cell] ?: return@forCells
+            for (i in entries.indices) {
+                if (intersectionArea(entries[i], box) >= required) return true
+            }
+        }
+        return false
+    }
+
+    fun add(box: Box) {
+        forCells(box) { cell ->
+            val entries = buckets[cell] ?: ArrayList<Box>(4).also { buckets[cell] = it }
+            entries.add(box)
+        }
+    }
+
+    companion object {
+        private const val SHIFT = 5 // 32 像素一格
+        private const val MIN_ITEMS = 64
+        private const val MAX_CELLS = 65_536L
+        private const val MAX_REFERENCES = 262_144L
+
+        /** 小列表直接比较。异常坐标、过大画布或大框密集时也走原判定，限制索引开销。 */
+        fun create(items: List<VisionResult>): SuppressionGrid? {
+            if (items.size < MIN_ITEMS) return null
+            var columns = 0
+            var rows = 0
+            var references = 0L
+            for (item in items) {
+                val box = item.box
+                if (box.left < 0 || box.top < 0 || box.right <= box.left || box.bottom <= box.top) return null
+                val xEnd = ((box.right - 1) shr SHIFT) + 1
+                val yEnd = ((box.bottom - 1) shr SHIFT) + 1
+                columns = maxOf(columns, xEnd)
+                rows = maxOf(rows, yEnd)
+                if (columns.toLong() * rows > MAX_CELLS) return null
+                references += (xEnd - (box.left shr SHIFT)).toLong() * (yEnd - (box.top shr SHIFT))
+                if (references > MAX_REFERENCES) return null
+            }
+            return SuppressionGrid(columns, rows)
+        }
+    }
 }
