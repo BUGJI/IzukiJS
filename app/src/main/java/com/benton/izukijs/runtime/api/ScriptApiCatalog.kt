@@ -173,7 +173,7 @@ object ScriptApiCatalog {
             need = "ocr",
             suggestions = listOf(
                 "recognize(", "recognizePath(", "recognizeBlocksJson(", "recognizeBlocks(",
-                "lines(", "dedupeLines(", "find(",
+                "lines(", "dedupeLines(", "find(", "findBatch(",
             ),
         ),
         Entry(

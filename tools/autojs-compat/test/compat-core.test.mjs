@@ -22,6 +22,13 @@ const source = fs.readFileSync(asset, "utf8");
   const color = (_path, value, threshold, json) => lookup("color", value, threshold, json);
   const template = (_path, value, threshold, json) => lookup("image", value, threshold, json);
   const ctx = vm.createContext({
+    ocr: {
+      findRaw: () => "10,20,30,40",
+      findBatchRaw(words, options) {
+        bridge.push(["ocr", JSON.parse(words), JSON.parse(options)]);
+        return '{"frameSeq":5,"results":[{"x":10,"y":20,"width":30,"height":40},null]}';
+      },
+    },
     images: {
       sizeRaw: () => '{"width":100,"height":50}',
       findColorInRaw: color, findColorInRegionRaw: color,
@@ -49,6 +56,20 @@ const source = fs.readFileSync(asset, "utf8");
     assert.equal(images.findImageInRegion(img, "/tpl.png", invalid), null);
   }
   assert.equal(bridge.length, count);
+  const options = { roi: { x: 2, y: 3, w: 100, h: 50 }, fuzzy: false, threshold: 0.7 };
+  const batch = ctx.ocr.findBatch(["确定", "取消"], options);
+  assert.equal(batch.frameSeq, 5);
+  assert.deepEqual(batch.results[0], ctx.ocr.find("确定"));
+  assert.equal(batch.results[1], null);
+  assert.deepEqual(bridge.at(-1), ["ocr", ["确定", "取消"], options]);
+  for (const invalid of [null, "确定", [], Array(65).fill("确定")]) {
+    assert.equal(ctx.ocr.findBatch(invalid), null);
+  }
+  assert.equal(bridge.length, count + 1);
+  ctx.ocr.findBatchRaw = () => null;
+  assert.equal(ctx.ocr.findBatch(["取消"]), null);
+  ctx.ocr.findBatchRaw = () => "bad json";
+  assert.equal(ctx.ocr.findBatch(["取消"]), null);
 }
 
 const calls = [];

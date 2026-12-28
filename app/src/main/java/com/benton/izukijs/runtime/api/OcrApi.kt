@@ -3,6 +3,7 @@ package com.benton.izukijs.runtime.api
 import android.graphics.Bitmap
 import android.webkit.JavascriptInterface
 import com.benton.izukijs.service.CaptureHealth
+import com.benton.izukijs.ocr.OcrFindBatch
 import com.benton.izukijs.ocr.OcrLineSynthesis
 import com.benton.izukijs.ocr.OcrMatcher
 import com.benton.izukijs.ocr.OcrProcessor
@@ -180,6 +181,38 @@ class OcrApi(
             null
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    /** 同帧查找多个关键词，按传入顺序返回中心坐标与尺寸，未命中位置为 null。 */
+    @JavascriptInterface
+    fun findBatchRaw(queriesJson: String, optionsJson: String): String? {
+        return try {
+            val options = if (optionsJson.isBlank()) JSONObject() else JSONObject(optionsJson)
+            val batch = OcrFindBatch.parse(JSONArray(queriesJson), options) ?: return null
+            val frame = taggedScreenshot() ?: return null
+            val bitmap = frame.bitmap
+            try {
+                val roi = resolveRois(options, bitmap.width, bitmap.height)?.firstOrNull() ?: return null
+                val result = batch.find(roi.left, roi.top) {
+                    val crop = if (isFull(roi, bitmap)) bitmap else {
+                        Bitmap.createBitmap(bitmap, roi.left, roi.top, roi.width, roi.height)
+                    }
+                    try {
+                        ocrProcessor.recognize(crop)
+                    } finally {
+                        if (crop !== bitmap) crop.recycle()
+                    }
+                } ?: return null
+                if (frame.seq >= 0L) result.put("frameSeq", frame.seq)
+                FrameTime.put(result, frame.timestampNs, frame.cacheAgeMs)
+                result.toString()
+            } finally {
+                bitmap.recycle()
+            }
+        } catch (e: Exception) {
+            logBus.warn("OCR 批量查找失败：${e.javaClass.simpleName}")
+            null
         }
     }
 

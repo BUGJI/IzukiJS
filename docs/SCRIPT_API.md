@@ -759,8 +759,9 @@ PNG 与自身匹配时分数一致；`images.findImageInRaw` 同样如此。实�
 }
 ```
 
-- `x` / `y` 为模板中心的整屏坐标；`matches` 只包含 `confidence >= threshold` 的命中（多结果时做 NMS，
-  同 `findAllImages`）。
+- `x` / `y` 为模板中心的整屏坐标，`matches` 只包含 `confidence >= threshold` 的命中。
+  多结果与 `findAllImages` 一样按分数从高到低抑制重叠目标，同分按从上到下、从左到右处理。
+  重复纹理挤满候选且抑制后数量不足时会补查本次匹配矩阵，无需再次截图或重新匹配模板。
 - `best` 是匹配矩阵的全局最大值，**低于阈值时也给出**，便于脚本比较最佳 / 次佳模板的分差；分数为
   NaN（例如颜色过滤后模板或区域为纯色）时为 `null`。`coarse` 粗搜直接拒绝时没有全尺寸分数，`best` 也为 `null`。
 - 单项失败不影响其它项，`reason` 取值：`TEMPLATE_MISSING`（未给 `path` 或文件不存在 / 无法解码）、
@@ -852,7 +853,7 @@ while (true) {
 
 ### 帧时间
 
-截图来源是持续录屏时，`images.matchBatch`、`images.fingerprint`、OCR 结构化结果（`ocr.recognizeBlocksJson*` /
+截图来源是持续录屏时，`images.matchBatch`、`images.fingerprint`、`ocr.findBatch`、OCR 结构化结果（`ocr.recognizeBlocksJson*` /
 `recognizeLinesJson*`，即带 `frameSeq` 的那些）额外带上**这一帧画面的截屏时间**：
 
 | 字段 | 含义 |
@@ -1169,8 +1170,9 @@ log(result.ok + " steps=" + result.steps);
 | `ocr.lines(options?)` | 按行聚合识别，返回 `{text, image, lines:[...]}`；同一行的多个块会按阅读顺序合并 |
 | `ocr.dedupeLines(lines, options?)` | 按归一化文本对行数组做滑动窗口去重，适合跨屏滚动时清理重叠行（`options.window` 默认 20） |
 | `ocr.find(text, options?)` | 查找包含子串的元素，返回 `{x, y, width, height}` 或 `null`（x/y 为中心） |
+| `ocr.findBatch(queries, options?)` | 同一帧查多个词，成功返回 `{results:[命中对象或 null, ...]}`，整批失败返回 `null` |
 
-`ocr.find` 的 `options` 支持 `{roi, threshold, fuzzy}`；`ocr.recognizeBlocks` 的 `options` 支持 `{roi}`；
+`ocr.find` 与 `ocr.findBatch` 的 `options` 支持 `{roi, threshold, fuzzy}`，`ocr.recognizeBlocks` 的 `options` 支持 `{roi}`。
 `ocr.lines` 额外支持 `{maxGapY, maxGapX}`——`maxGapY` 控制同一行的最大垂直中心差（微信搜索框
 附近常用 18），`maxGapX` 控制同一行拆段的最大水平间距。空结果会带 `empty:true` 与 `reason`。
 需要正则过滤、替换、颜色过滤等完整能力时，使用 `images.recognize({type:"OCR", ...})`。
@@ -1178,8 +1180,23 @@ log(result.ok + " steps=" + result.steps);
 `blocks` 每项为 `{text, x, y, w, h, left, top, right, bottom, conf?, suspicious?}`，
 其中 `x/y` 是包围盒中心，`left/top/right/bottom` 是四边坐标。`lines` 每项在同样坐标字段外
 额外有 `blockCount`（本行由多少个块合并）。截图来自持续录屏时，`ocr.recognizeBlocksJson()`、
-`ocr.recognizeBlocks(options?)` 与 `ocr.lines(options?)` 的结果额外带 `frameSeq`（语义见
+`ocr.recognizeBlocks(options?)`、`ocr.lines(options?)` 与 `ocr.findBatch(queries, options?)` 的结果额外带 `frameSeq`（语义见
 `images.frameSeq()` 的「帧序号」一节）；来自虚拟屏、无障碍 / Shell 截图时不含该字段。
+
+`ocr.findBatch` 接受 1～64 个非空白字符串，每项最长 256 个 UTF-16 码元。整批共用一次截图、
+一个矩形 `roi`（`{x,y,w,h}`，整数像素，默认全屏）和一次 OCR 处理，在线识别失败仍可回退本地。
+`threshold` 为 0～1 的最低行置信度，默认 0，未提供置信度的行仍参与匹配。
+每个词优先查找精确子串，忽略大小写和空白。仅在没有精确命中且 `fuzzy` 为真（默认）时尝试模糊匹配。
+结果与输入一一对应，重复词保留位置，每项按阅读顺序取首个命中，坐标与 `ocr.find` 一样是整屏中心坐标。
+无文字时各项均为 `null`。参数错误、截图或识别失败时整批返回 `null`。下一次调用会重新取帧，不复用上次的识别结果。
+
+```js
+var batch = ocr.findBatch(["确认", "取消", "重试"], {fuzzy: false});
+if (batch && batch.results[2]) {
+    var retry = batch.results[2];
+    click(retry.x, retry.y);
+}
+```
 
 ```js
 var hit = ocr.find("登录");
