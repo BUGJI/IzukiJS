@@ -132,7 +132,7 @@ object MatchBatchPlan {
         )
     }
 
-    private fun parseRegion(obj: JSONObject): BatchRegion {
+    internal fun parseRegion(obj: JSONObject): BatchRegion {
         fun dim(primary: String, alias: String): Int? = when {
             obj.has(primary) && !obj.isNull(primary) -> obj.optInt(primary, 0)
             obj.has(alias) && !obj.isNull(alias) -> obj.optInt(alias, 0)

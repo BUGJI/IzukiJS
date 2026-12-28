@@ -258,6 +258,9 @@ interface ScreenFrames {
      */
     fun <T> read(block: (Bitmap) -> T): FrameRead<T>?
 
+    /** 识别只能读到不含悬浮层的画面。需要涂黑、录制或切换来源时走常规截图。 */
+    fun <T> readForRecognition(block: (Bitmap) -> T): FrameRead<T>? = null
+
     /** 当前截图来源的帧序号；来源不是持续录屏时返回 -1。语义见 `ScreenCapture.frameSeq`。 */
     fun frameSeq(): Long
 
@@ -288,13 +291,18 @@ private class ProjectionScreenFrames(
         screenCapture.isActive &&
             (virtualScreen?.resolvedTarget() ?: ScreenTarget.MAIN) == ScreenTarget.MAIN
 
-    override fun <T> read(block: (Bitmap) -> T): FrameRead<T>? {
+    override fun <T> read(block: (Bitmap) -> T): FrameRead<T>? = readFrame(true, block)
+
+    override fun <T> readForRecognition(block: (Bitmap) -> T): FrameRead<T>? = readFrame(false, block)
+
+    private fun <T> readFrame(allowOverlay: Boolean, block: (Bitmap) -> T): FrameRead<T>? {
         // 录制会话需要观察每次截图（captureObserver），快路径不产生可交出的位图，因此回退。
         if (recordingHooks.captureObserver != null) return null
         if (!projectionIsSource()) return null
         // 「截图时保留悬浮窗」开启时不隐藏：快路径只读像素（指纹），悬浮窗变化至多多触发一次识别，
         // 而识别走的截图会涂黑悬浮窗区域，不会读到悬浮窗内容。
         val read = if (OverlayCoordinator.keepVisible) {
+            if (!allowOverlay) return null
             screenCapture.readLatestFrame(block)
         } else {
             OverlayCoordinator.withoutOverlay { screenCapture.readLatestFrame(block) }

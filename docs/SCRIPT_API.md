@@ -651,8 +651,8 @@ var code = selector.codegen("text=登录");
 | `images.findAllColors(color, threshold=4, region?, limit=100)` | 找全部同色像素，返回 `[{x,y}]`（按扫描顺序截断到 limit） |
 | `images.findColorRegions(color, threshold=4, options?)` | 按颜色做连通域聚类，返回 `[{x,y,w,h,pixels,cx,cy}]`（按 `pixels` 降序） |
 | `images.findColorRegionsInRaw(screenPath, color, threshold=4, options?)` | 在指定截图上做连通域找色，返回同上 |
-| `images.findColorInRaw(screenPath, color, threshold=4)` | 在指定截图上找色，返回 `{x, y}` 或 `null` |
-| `images.findImageInRaw(screenPath, template, threshold)` | 在指定截图上找图，返回 `"x,y,confidence"` 字符串或 `null` |
+| `images.findColorInRaw(screenPath, color, threshold=4, region?)` | 在指定截图的可选区域内找色，返回原图坐标 `{x, y}` 或 `null` |
+| `images.findImageInRaw(screenPath, template, threshold, region?)` | 在指定截图的可选区域内找图，返回原图中心坐标 `"x,y,confidence"` 字符串或 `null` |
 | `images.findColorRaw(color, threshold)` | 低层找色，返回 `"x,y"` 字符串或 `null` |
 | `images.findImageRaw(template, threshold)` | 低层找图，返回 `"x,y,confidence"` 字符串或 `null` |
 | `images.saveTemplate(path, x, y, width, height)` | 从当前屏幕裁剪区域保存为 PNG 模板，返回路径；`path` 传 `""` 存到缓存目录 |
@@ -1039,10 +1039,11 @@ if (hit) click(hit.x, hit.y);
 | `images.recognizeInRaw(path, specJson)` / `images.recognizeAllInRaw(path, specJson)` | 指定截图的识别结果 |
 | `images.compareRaw(lhs, rhs, optionsJson)` | `{score,matched}` JSON |
 | `images.findImageRaw(tpl, threshold)` / `images.findImageRegionRaw(tpl, threshold, regionJson)` | `"x,y,confidence"` 或 `null` |
-| `images.findImageInRaw(screenPath, tpl, threshold)` | `"x,y,confidence"` 或 `null` |
+| `images.findImageInRaw(screenPath, tpl, threshold, region?)` / `images.findImageInRegionRaw(screenPath, tpl, threshold, regionJson)` | `"x,y,confidence"` 或 `null` |
 | `images.findAllImagesRaw(tpl, threshold, regionJson, limit)` | 匹配数组 JSON |
 | `images.findColorRaw(color, threshold)` / `images.findColorRegionRaw(color, threshold, regionJson)` | `"x,y"` 或 `null` |
-| `images.findColorInRaw(screenPath, color, threshold)` | 已由 prelude 包装为 `{x,y}` 或 `null` |
+| `images.findColorInRaw(screenPath, color, threshold, region?)` | 已由 prelude 包装为 `{x,y}` 或 `null` |
+| `images.findColorInRegionRaw(screenPath, color, threshold, regionJson)` | `"x,y"` 或 `null` |
 | `images.findAllColorsRaw(color, threshold, regionJson, limit)` | 颜色点数组 JSON |
 | `images.findColorRegionsRaw(color, threshold, optionsJson)` | 连通域数组 JSON |
 | `images.findColorRegionsInRaw(screenPath, color, threshold, optionsJson)` | 已由 prelude 包装为连通域数组 |

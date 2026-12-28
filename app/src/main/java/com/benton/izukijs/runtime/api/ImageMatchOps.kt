@@ -159,14 +159,21 @@ internal class ImageMatchOps(
         }
     }
 
-    fun findImageInRaw(screenPath: String, templatePath: String, threshold: Double): String? {
+    fun findImageInRaw(
+        screenPath: String,
+        templatePath: String,
+        threshold: Double,
+        regionJson: String = "",
+    ): String? {
         val screen = ImageDecode.decode(screenPath, logBus, "找图") ?: return null
         return try {
+            val region = parseImageRegion(regionJson, screen.width, screen.height, "找图", logBus)
+                ?: return null
             val match = matchTemplate(
                 screen,
                 templatePath,
                 threshold,
-                Rect(0, 0, screen.width, screen.height),
+                region,
                 1,
                 fileSource = true,
             ).firstOrNull()

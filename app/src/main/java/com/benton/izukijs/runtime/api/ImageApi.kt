@@ -46,7 +46,7 @@ class ImageApi(
     private val visionEngineDelegate = lazy { VisionEngine(logBus, ocrProcessor) }
     private val visionEngine by visionEngineDelegate
     private val matchOps by lazy { ImageMatchOps(screenshotProvider, logBus, isExitRequested) }
-    private val colorOps by lazy { ImageColorOps(screenshotProvider, logBus) }
+    private val colorOps by lazy { ImageColorOps(screenshotProvider, logBus, screenFrames) }
 
     /** 像素读取的最近一张图缓存；按路径与 mtime 校验，避免循环取点反复解码。 */
     private val pixelCacheLock = Any()
@@ -222,6 +222,10 @@ class ImageApi(
     @JavascriptInterface
     fun findImageInRaw(screenPath: String, templatePath: String, threshold: Double): String? =
         matchOps.findImageInRaw(screenPath, templatePath, threshold)
+
+    @JavascriptInterface
+    fun findImageInRegionRaw(screenPath: String, templatePath: String, threshold: Double, regionJson: String): String? =
+        matchOps.findImageInRaw(screenPath, templatePath, threshold, regionJson)
 
     /** `images.findImage(..., options)` 的扩展入口；options 支持 preprocess（含 color）/ baseWidth / coarse。 */
     @JavascriptInterface
@@ -411,6 +415,10 @@ class ImageApi(
         color: String,
         threshold: Double,
     ): String? = colorOps.findColorInRaw(screenPath, color, threshold)
+
+    @JavascriptInterface
+    fun findColorInRegionRaw(screenPath: String, color: String, threshold: Double, regionJson: String): String? =
+        colorOps.findColorInRaw(screenPath, color, threshold, regionJson)
 
     // ---- 模板 ----
 

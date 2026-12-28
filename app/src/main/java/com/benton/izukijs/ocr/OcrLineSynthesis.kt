@@ -40,6 +40,21 @@ data class OcrLineMatch(
  */
 object OcrLineSynthesis {
 
+    /** 文字块只追加。随行维护上下边界，避免每次判断归属都重新遍历整行。 */
+    private class Row(first: OcrBlock) {
+        val blocks = mutableListOf(first)
+        var top = first.top
+            private set
+        var bottom = first.bottom
+            private set
+
+        fun add(block: OcrBlock) {
+            blocks.add(block)
+            top = minOf(top, block.top)
+            bottom = maxOf(bottom, block.bottom)
+        }
+    }
+
     /**
      * 行聚合参数。默认值保持原有自适应行为；显式指定时用于脚本 / MCP 的稳定输出。
      *
@@ -53,11 +68,11 @@ object OcrLineSynthesis {
     fun synthesize(blocks: List<OcrBlock>, options: Options = Options()): List<OcrLine> {
         if (blocks.isEmpty()) return emptyList()
         val sorted = blocks.sortedWith(compareBy({ it.y }, { it.left }))
-        val rows = ArrayList<MutableList<OcrBlock>>()
+        val rows = ArrayList<Row>()
         for (block in sorted) {
             val row = rows.firstOrNull { sameRow(it, block, options.maxGapY) }
             if (row == null) {
-                rows.add(mutableListOf(block))
+                rows.add(Row(block))
             } else {
                 row.add(block)
             }
@@ -68,12 +83,12 @@ object OcrLineSynthesis {
     }
 
     private fun sameRow(
-        row: MutableList<OcrBlock>,
+        row: Row,
         block: OcrBlock,
         maxGapY: Int?,
     ): Boolean {
-        val rowTop = row.minOf { it.top }
-        val rowBottom = row.maxOf { it.bottom }
+        val rowTop = row.top
+        val rowBottom = row.bottom
         val rowHeight = (rowBottom - rowTop).coerceAtLeast(1)
         val overlap = minOf(rowBottom, block.bottom) - maxOf(rowTop, block.top)
         if (overlap > 0 && overlap >= minOf(rowHeight, block.height).coerceAtLeast(1) / 2) {
@@ -84,10 +99,9 @@ object OcrLineSynthesis {
         return kotlin.math.abs(center - block.y) <= limit
     }
 
-    private fun splitIntoSegments(row: List<OcrBlock>, maxGapX: Int?): List<OcrLine> {
-        val ordered = row.sortedBy { it.left }
-        if (ordered.isEmpty()) return emptyList()
-        val lineHeight = (ordered.maxOf { it.bottom } - ordered.minOf { it.top }).coerceAtLeast(1)
+    private fun splitIntoSegments(row: Row, maxGapX: Int?): List<OcrLine> {
+        val ordered = row.blocks.sortedBy { it.left }
+        val lineHeight = (row.bottom - row.top).coerceAtLeast(1)
         val maxGap = maxGapX ?: maxOf(MIN_JOIN_GAP_PX, (lineHeight * JOIN_GAP_FACTOR).toInt())
         val segments = ArrayList<MutableList<OcrBlock>>()
         var current = mutableListOf(ordered.first())
@@ -171,25 +185,34 @@ object OcrMatcher {
         else -> maxOf(2, length / 6)
     }
 
-    /** 返回 query 与 text 中任一窗口的最小编辑距离；text 过短时直接比较全文。 */
+    /**
+     * 短行沿用整行距离。长行允许从任意位置开始匹配，逐列更新编辑距离。
+     * 距离不超过 k 的片段长度一定在 query.length ± k 之间，因此无需枚举窗口。
+     */
     private fun bestDistance(query: String, text: String): Int? {
         if (text.isEmpty()) return null
-        if (text.length <= query.length) {
-            return if (query.length - text.length > maxDistance(query.length)) null
-            else distance(query, text)
+        val m = query.length
+        val limit = maxDistance(m)
+        if (text.length <= m) {
+            return if (m - text.length > limit) null else distance(query, text)
         }
-        val minLength = (query.length - maxDistance(query.length)).coerceAtLeast(1)
-        val maxLength = (query.length + maxDistance(query.length)).coerceAtMost(text.length)
-        var best = Int.MAX_VALUE
-        for (length in minLength..maxLength) {
-            for (start in 0..text.length - length) {
-                val candidate = text.substring(start, start + length)
-                val current = distance(query, candidate)
-                if (current < best) best = current
-                if (best == 0) return 0
+        // 精确包含已在 match 中检查，单字查询到此不会再命中。
+        if (limit == 0) return null
+        val cost = IntArray(m + 1) { it }
+        var best = m
+        for (ch in text) {
+            // cost[0] 始终为 0，跳过任意长度的前缀都不产生编辑代价。
+            var diagonal = 0
+            for (j in 1..m) {
+                val previous = cost[j]
+                val mismatch = if (query[j - 1] == ch) 0 else 1
+                cost[j] = minOf(previous + 1, cost[j - 1] + 1, diagonal + mismatch)
+                diagonal = previous
             }
+            best = minOf(best, cost[m])
+            if (best == 1) return 1
         }
-        return best.takeIf { it != Int.MAX_VALUE }
+        return best.takeIf { it <= limit }
     }
 
     private fun distance(a: String, b: String): Int {

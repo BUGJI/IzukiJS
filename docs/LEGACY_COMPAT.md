@@ -140,6 +140,8 @@ node tools/autojs-compat/bin/autojs-compat.mjs import path/to/project --out out/
 - `requestScreenCapture()` 只查询是否已授权，不会主动弹出录屏授权框；未授权时返回 `false`。
 - `auto.stats` 暂未提供；`auto.dump` 忽略 `root` 参数（节点句柄未实现），始终导出当前窗口。
 - `colors.toHex` 支持 `auto` / 是否带 alpha / 6 / 8 位；3 位缩写不做“能否缩写”校验。
+- `images.findColor(img, colors.RED, {region: [x,y,w,h]})` 同时支持十六进制字符串、颜色常量与 `images.pixel` 返回的整数。
+- `images.findImage(img, tpl, {region})`、`images.findImageInRegion(img, tpl, region, options)` 和按图片找色均在指定区域内匹配。支持 `[x,y,w,h]` 和 `{x,y,width,height}`（可用 `w/h`），省略宽高时延伸至边缘。坐标使用原图像素，区域无交集或显式宽高非正时返回 `null`。找图也可用 `images.findImageInRegion(img, tpl, x, y, w, h, threshold)`。
 - `events.onNotification` 只保证包名、类名、文本、时间与 keyCode；通知优先级 / 分类等字段为空。
 - `device.setBrightness` / `setBrightnessMode` 需要「修改系统设置」；未授权返回 `false`。
 - `sensors` 回调只在 `sleep` / `waitUntil` / 脚本收尾的兼容定时器里派发；纯计算期间会

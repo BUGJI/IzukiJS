@@ -33,6 +33,21 @@ class OcrLineSynthesisTest {
     }
 
     @Test
+    fun expandingRowBoundsAffectLaterBlocksAndSegmentGaps() {
+        // B 扩大上下边界后 C 才能并入第一行，且 A 与 B 之间的间距未超过扩展后的行高阈值。
+        val blocks = listOf(
+            block("C", 80, 23, 90, 33),
+            block("A", 0, 10, 10, 20),
+            block("B", 50, 5, 60, 29),
+            block("D", 0, 50, 10, 60),
+        )
+        val lines = OcrLineSynthesis.synthesize(blocks)
+        assertEquals(listOf("A B C", "D"), lines.map { it.text })
+        assertEquals(5, lines.first().top)
+        assertEquals(33, lines.first().bottom)
+    }
+
+    @Test
     fun doesNotJoinDifferentRows() {
         val blocks = listOf(
             block("first", 100, 100, 200, 130),
@@ -108,6 +123,27 @@ class OcrLineSynthesisTest {
         assertEquals(1, matches.size)
         assertTrue(matches.first().fuzzy)
         assertTrue(matches.first().similarity > 0.5)
+    }
+
+    @Test
+    fun fuzzyFindsInteriorInsertionsAndDeletionsButPrefersExactLines() {
+        val inserted = OcrLine("提示 开始新识别 详情", 0, 0, 400, 40)
+        val deleted = OcrLine("提示 开识别 详情", 0, 50, 400, 90)
+        val exact = OcrLine("开始 识别", 0, 100, 400, 140)
+        val hits = OcrMatcher.match(listOf(inserted, deleted), "开始识别")
+        assertEquals(listOf(inserted, deleted), hits.map { it.line })
+        assertTrue(hits.all { it.fuzzy && it.similarity == 0.75 })
+        assertEquals(listOf(OcrLineMatch(exact)), OcrMatcher.match(listOf(inserted, exact), "开始识别"))
+    }
+
+    @Test
+    fun fuzzyKeepsWholeShortLinesAndPicksBestLongWindow() {
+        fun line(text: String) = OcrLine(text, 0, 0, 400, 40)
+        assertTrue(OcrMatcher.match(listOf(line("无匹配")), "搜").isEmpty())
+        assertTrue(OcrMatcher.match(listOf(line("XABCDEFG")), "ABCDEFGH").isNotEmpty())
+        assertTrue(OcrMatcher.match(listOf(line("XYABCDEF")), "ABCDEFGH").isEmpty())
+        val result = OcrMatcher.match(listOf(line("ABXXEFGH / ABCDEFGX")), "ABCDEFGH").single()
+        assertEquals(0.875, result.similarity, 0.0)
     }
 
     @Test

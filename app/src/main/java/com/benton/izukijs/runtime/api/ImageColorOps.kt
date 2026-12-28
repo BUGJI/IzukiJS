@@ -5,7 +5,9 @@ import android.graphics.Rect
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.core.perf.PerfMetrics
 import com.benton.izukijs.developer.DeveloperTuning
-import kotlin.math.abs
+import com.benton.izukijs.vision.BatchRegion
+import com.benton.izukijs.vision.MatchBatchPlan
+import com.benton.izukijs.vision.MatchWindow
 import kotlin.math.roundToInt
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,12 +22,9 @@ import org.opencv.imgproc.Imgproc
 internal class ImageColorOps(
     private val screenshotProvider: () -> Bitmap?,
     private val logBus: LogBus,
+    private val screenFrames: ScreenFrames,
 ) {
-
-    data class ColorMatch(val x: Int, val y: Int)
-
-    /** 复用的像素缓冲，避免每次找色都按区域重新分配 IntArray。 */
-    private var colorPixels = IntArray(0)
+    private val buffer = ColorPixelBuffer()
 
     fun findColorRaw(color: String, threshold: Double): String? =
         findColorRegionRaw(color, threshold, "")
@@ -39,34 +38,7 @@ internal class ImageColorOps(
             logBus.warn("找色失败：颜色格式无效 \"$color\"")
             return null
         }
-        val bitmap = screenshotProvider() ?: run {
-            logBus.warn("找色失败：无法获取屏幕截图")
-            return null
-        }
-        return try {
-            val region = parseImageRegion(regionJson, bitmap.width, bitmap.height, "找色", logBus)
-                ?: return null
-            val match = PerfMetrics.measure("image.findColor") {
-                findColorMatches(bitmap, target, threshold.toInt(), region, 1).firstOrNull()
-            }
-            if (match == null) {
-                PerfMetrics.count("image.findColor.miss")
-                logBus.debugThrottled(
-                    "image.findColor",
-                    "找色 $color (±${threshold.toInt()}) → 未找到 ✗",
-                )
-                null
-            } else {
-                PerfMetrics.count("image.findColor.hit")
-                logBus.debugThrottled(
-                    "image.findColor",
-                    "找色 $color (±${threshold.toInt()}) → (${match.x},${match.y}) ✓",
-                )
-                "${match.x},${match.y}"
-            }
-        } finally {
-            bitmap.recycle()
-        }
+        return firstMatch(regionJson, target, threshold.toInt(), color)
     }
 
     fun findAllColorsRaw(
@@ -79,31 +51,19 @@ internal class ImageColorOps(
             logBus.warn("找色失败：颜色格式无效 \"$color\"")
             return "[]"
         }
-        val bitmap = screenshotProvider() ?: run {
-            logBus.warn("找色失败：无法获取屏幕截图")
-            return "[]"
+        val matches = findColorMatches(regionJson, target, threshold.toInt(), limit) ?: return "[]"
+        logBus.debugThrottled(
+            "image.findColor",
+            "找色 $color (±${threshold.toInt()}) → ${matches.size} 个结果",
+        )
+        val array = JSONArray()
+        matches.forEach { match ->
+            array.put(JSONObject().apply {
+                put("x", match.x)
+                put("y", match.y)
+            })
         }
-        return try {
-            val region = parseImageRegion(regionJson, bitmap.width, bitmap.height, "找色", logBus)
-                ?: return "[]"
-            val matches = PerfMetrics.measure("image.findColor") {
-                findColorMatches(bitmap, target, threshold.toInt(), region, limit)
-            }
-            logBus.debugThrottled(
-                "image.findColor",
-                "找色 $color (±${threshold.toInt()}) → ${matches.size} 个结果",
-            )
-            val array = JSONArray()
-            matches.forEach { match ->
-                array.put(JSONObject().apply {
-                    put("x", match.x)
-                    put("y", match.y)
-                })
-            }
-            array.toString()
-        } finally {
-            bitmap.recycle()
-        }
+        return array.toString()
     }
 
     /**
@@ -146,86 +106,78 @@ internal class ImageColorOps(
         screenPath: String,
         color: String,
         threshold: Double,
+        regionJson: String = "",
     ): String? {
         val target = parseImageColor(color) ?: run {
             logBus.warn("找色失败：颜色格式无效 \"$color\"")
             return null
         }
-        val bitmap = ImageDecode.decode(screenPath, logBus, "找色") ?: return null
+        return firstMatch(regionJson, target, threshold.toInt(), color, screenPath)
+    }
+
+    private fun loadPixels(json: String, path: String? = null): MatchWindow? {
+        val region = try {
+            if (json.isBlank()) null else MatchBatchPlan.parseRegion(JSONObject(json))
+        } catch (e: Exception) {
+            logBus.warn("找色区域解析失败: ${e.message}")
+            return null
+        }
+        if (path == null && screenFrames !== ScreenFrames.NONE && buffer.prepareDirectRead(region)) {
+            val frame = screenFrames.readForRecognition { readPixels(it, region) }
+            if (frame != null) {
+                // 已取得帧但区域越界时不能再截一次图，否则可能读到下一帧的不同几何。
+                if (frame.value == null) {
+                    logBus.warn("找色区域无效: $json")
+                } else {
+                    PerfMetrics.count("image.findColor.direct")
+                }
+                return frame.value
+            }
+        }
+        val bitmap = if (path != null) {
+            ImageDecode.decode(path, logBus, "找色") ?: return null
+        } else {
+            screenshotProvider() ?: run {
+                logBus.warn("找色失败：无法获取屏幕截图")
+                return null
+            }
+        }
         return try {
-            val match = PerfMetrics.measure("image.findColor") {
-                findColorMatches(
-                    bitmap,
-                    target,
-                    threshold.toInt(),
-                    Rect(0, 0, bitmap.width, bitmap.height),
-                    1,
-                ).firstOrNull()
-            }
-            if (match == null) {
-                PerfMetrics.count("image.findColor.miss")
-                logBus.debugThrottled(
-                    "image.findColor",
-                    "找色 $color (±${threshold.toInt()}) @ $screenPath → 未找到 ✗",
-                )
-                null
-            } else {
-                PerfMetrics.count("image.findColor.hit")
-                logBus.debugThrottled(
-                    "image.findColor",
-                    "找色 $color (±${threshold.toInt()}) @ $screenPath → (${match.x},${match.y}) ✓",
-                )
-                "${match.x},${match.y}"
-            }
+            readPixels(bitmap, region).also { if (it == null) logBus.warn("找色区域无效: $json") }
         } finally {
             bitmap.recycle()
         }
     }
 
+    private fun readPixels(bitmap: Bitmap, region: BatchRegion?): MatchWindow? =
+        buffer.read(region, bitmap.width, bitmap.height) { win, pixels ->
+            bitmap.getPixels(pixels, 0, win.width, win.x, win.y, win.width, win.height)
+        }
+
+    private fun firstMatch(json: String, target: Int, tolerance: Int, color: String, path: String? = null): String? {
+        val matches = findColorMatches(json, target, tolerance, 1, path) ?: return null
+        val match = matches.firstOrNull()
+        val label = if (path == null) color else "$color @ $path"
+        if (match == null) {
+            PerfMetrics.count("image.findColor.miss")
+            logBus.debugThrottled("image.findColor", "找色 $label (±$tolerance) → 未找到 ✗")
+            return null
+        }
+        PerfMetrics.count("image.findColor.hit")
+        logBus.debugThrottled("image.findColor", "找色 $label (±$tolerance) → (${match.x},${match.y}) ✓")
+        return "${match.x},${match.y}"
+    }
+
     private fun findColorMatches(
-        bitmap: Bitmap,
+        json: String,
         target: Int,
         tolerance: Int,
-        region: Rect,
         limit: Int,
-    ): List<ColorMatch> = PerfMetrics.measure("image.findColorScan") {
-        val regionWidth = region.width()
-        val regionHeight = region.height()
-        if (regionWidth <= 0 || regionHeight <= 0) return emptyList()
-        // 只读取目标区域，避免局部找色也复制整屏数 MB 像素。
-        val count = regionWidth * regionHeight
-        if (colorPixels.size < count) colorPixels = IntArray(count)
-        val pixels = colorPixels
-        bitmap.getPixels(
-            pixels,
-            0,
-            regionWidth,
-            region.left,
-            region.top,
-            regionWidth,
-            regionHeight,
-        )
-        val tr = (target shr 16) and 0xFF
-        val tg = (target shr 8) and 0xFF
-        val tb = target and 0xFF
-        val tol = tolerance.coerceIn(0, 255)
+        path: String? = null,
+    ): List<ColorMatch>? = PerfMetrics.measure("image.findColor") {
+        val region = loadPixels(json, path) ?: return@measure null
         val max = limit.coerceIn(1, DeveloperTuning.current.maxImageMatches)
-        val matches = ArrayList<ColorMatch>(max)
-        for (rowIndex in 0 until regionHeight) {
-            val row = rowIndex * regionWidth
-            val y = region.top + rowIndex
-            for (columnIndex in 0 until regionWidth) {
-                val p = pixels[row + columnIndex]
-                val r = (p shr 16) and 0xFF
-                val g = (p shr 8) and 0xFF
-                val b = p and 0xFF
-                if (abs(r - tr) <= tol && abs(g - tg) <= tol && abs(b - tb) <= tol) {
-                    matches.add(ColorMatch(region.left + columnIndex, y))
-                    if (matches.size >= max) return matches
-                }
-            }
-        }
-        matches
+        PerfMetrics.measure("image.findColorScan") { buffer.find(region, target, tolerance, max) }
     }
 
     private data class ColorRegionOptions(
