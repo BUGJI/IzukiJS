@@ -111,6 +111,27 @@ class OcrLineSynthesisTest {
     }
 
     @Test
+    fun fuzzyFindsInteriorInsertionsAndDeletionsButPrefersExactLines() {
+        val inserted = OcrLine("提示 开始新识别 详情", 0, 0, 400, 40)
+        val deleted = OcrLine("提示 开识别 详情", 0, 50, 400, 90)
+        val exact = OcrLine("开始 识别", 0, 100, 400, 140)
+        val hits = OcrMatcher.match(listOf(inserted, deleted), "开始识别")
+        assertEquals(listOf(inserted, deleted), hits.map { it.line })
+        assertTrue(hits.all { it.fuzzy && it.similarity == 0.75 })
+        assertEquals(listOf(OcrLineMatch(exact)), OcrMatcher.match(listOf(inserted, exact), "开始识别"))
+    }
+
+    @Test
+    fun fuzzyKeepsWholeShortLinesAndPicksBestLongWindow() {
+        fun line(text: String) = OcrLine(text, 0, 0, 400, 40)
+        assertTrue(OcrMatcher.match(listOf(line("无匹配")), "搜").isEmpty())
+        assertTrue(OcrMatcher.match(listOf(line("XABCDEFG")), "ABCDEFGH").isNotEmpty())
+        assertTrue(OcrMatcher.match(listOf(line("XYABCDEF")), "ABCDEFGH").isEmpty())
+        val result = OcrMatcher.match(listOf(line("ABXXEFGH / ABCDEFGX")), "ABCDEFGH").single()
+        assertEquals(0.875, result.similarity, 0.0)
+    }
+
+    @Test
     fun fuzzyCanBeDisabled() {
         val lines = listOf(OcrLine("请求", 100, 100, 200, 140))
         assertTrue(OcrMatcher.match(lines, "靖求").isNotEmpty())
