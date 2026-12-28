@@ -58,7 +58,7 @@ internal object MatchPeaks {
                     if (candidates.size == capacity) {
                         overflow = true
                         // 按行扫描，同分的后来者排在堆中所有同分候选之后。
-                        if (value <= candidates.peek().confidence) continue
+                        if (value <= candidates.element().confidence) continue
                         candidates.poll()
                     }
                     candidates.add(MatchPeak(x, y, value.toDouble()))
