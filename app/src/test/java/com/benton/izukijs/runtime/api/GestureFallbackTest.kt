@@ -6,6 +6,7 @@ import com.benton.izukijs.controller.GestureStroke
 import com.benton.izukijs.model.Capability
 import com.benton.izukijs.model.ControlMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -54,6 +55,31 @@ class GestureFallbackTest {
 
     private fun stroke(vararg points: Triple<Float, Float, Long>): GestureStroke =
         GestureStroke(points.map { GesturePoint(it.first, it.second, it.third) })
+
+    @Test
+    fun failedHoldStopsTheRestOfThePathAfterSuccessfulSwipe() {
+        val recorded = RecordingController()
+        val controller = object : DeviceController by recorded {
+            override fun longClick(x: Float, y: Float, durationMs: Long) = false
+        }
+        val path = stroke(
+            Triple(1f, 1f, 0L), Triple(2f, 3f, 80L),
+            Triple(2f, 3f, 800L), Triple(1f, 1f, 900L),
+        )
+        val result = applyGestureFallback(controller, listOf(path))
+        assertFalse(result.ok)
+        assertEquals(1, result.holds)
+        assertEquals(1, recorded.swipes.size)
+    }
+
+    @Test
+    fun targetChangeStopsBeforeTheSecondStroke() {
+        val controller = RecordingController()
+        val path = stroke(Triple(1f, 1f, 0L), Triple(2f, 3f, 80L))
+        val result = applyGestureFallback(controller, listOf(path, path)) { controller.swipes.isNotEmpty() }
+        assertFalse(result.ok)
+        assertEquals(1, controller.swipes.size)
+    }
 
     @Test
     fun shortSamePointBecomesTapNotLongPress() {

@@ -113,6 +113,10 @@ internal class RecordingDeviceController(
 
     override fun supportsGesture(): Boolean = inner.supportsGesture()
 
+    override fun supportsMultiTouch(): Boolean = inner.supportsMultiTouch()
+
+    override fun supportsMotionEvents(): Boolean = inner.supportsMotionEvents()
+
     override fun gesture(strokes: List<GestureStroke>): Boolean = timed(
         build = { atMs, elapsed, success ->
             GestureEvent(atMs, strokesToJson(strokes), success, source, elapsedMs = elapsed)

@@ -7,6 +7,7 @@ import com.benton.izukijs.controller.ControllerManager
 import com.benton.izukijs.controller.DeviceController
 import com.benton.izukijs.controller.InputCancellation
 import com.benton.izukijs.controller.GesturePoint
+import com.benton.izukijs.controller.GestureRouting
 import com.benton.izukijs.controller.GestureStroke
 import com.benton.izukijs.controller.ImeStateProbe
 import com.benton.izukijs.controller.TextInputMethod
@@ -176,9 +177,8 @@ class InputApi(
      * 复杂手势轨迹（曲线 / 多段 / 多指 / 按住停顿）。
      *
      * QuickJS 无法直接传对象数组，prelude 中把 JS 数组 `JSON.stringify` 后经 [gestureRaw] 传入。
-     * 无障碍与 v2 及以上固件的蓝牙 HID 支持带时间戳的完整轨迹；Shizuku / Root 无法表达
-     * 曲线与中间点，会降级执行：每个笔画的连续移动段合并为一次 [DeviceController.swipe]，
-     * 同点段按点击 / 长按下发。降级会丢失轨迹信息时用 warn 提示。
+     * 多笔画优先能同时触摸的后端。单指轨迹优先原生手势，其次按命令后端的
+     * motionevent 能力逐点回放，最后才降级为滑动与按压。
      */
     @JavascriptInterface
     fun gestureRaw(strokesJson: String): Boolean {
@@ -187,36 +187,49 @@ class InputApi(
             logBus.warn("gesture 解析失败，原始数据：${strokesJson.preview(GESTURE_JSON_PREVIEW)}")
             return false
         }
-        if (strokes.isEmpty()) {
+        if (strokes.isEmpty() || strokes.any { it.points.size < 2 }) {
             logBus.warn("gesture 无有效轨迹点，原始数据：${strokesJson.preview(GESTURE_JSON_PREVIEW)}")
             return false
         }
         val summary = "手势 ${strokes.size} 段 / ${strokes.sumOf { it.points.size }} 点" +
             " [起点 ${strokes.first().points.first().let { "(${it.x.toInt()}, ${it.y.toInt()})" }}]"
-        // 先尊重能力协商结果（例如把「手势」固定到 HID / 无障碍）；只要它支持复杂
-        // 轨迹就直接执行。否则找其它支持复杂轨迹的后端兜底，避免曲线与停顿被降级
-        // 成分段直线而失真。
-        val preferred = gestureController()
-        val capable = gestureCapableController(preferred)
+        val target = controllers.targetDisplayId
+        val preferred = gestureController() ?: return false
+        val candidates = GestureRouting.candidates(
+            preferred, controllers.all(), controllers::isDisabled, target, strokes.size > 1,
+        )
         val touchPaths = strokes.touchPaths()
-        val executed = withoutOverlayOnMainDisplay(touchPaths) {
-            if (preferred != null && preferred.supportsGesture() && preferred.gesture(strokes)) {
-                logBus.debug("$summary${preferred.resultTag(true)}")
-                true
-            } else if (capable != null && capable.gesture(strokes)) {
-                logBus.debug("$summary${capable.resultTag(true)}")
-                true
-            } else {
-                false
+        val executed = if (candidates.isEmpty()) null else withoutOverlayOnMainDisplay(touchPaths) {
+            candidates.firstOrNull { controller ->
+                if (controllers.targetDisplayId != target || InputCancellation.requested()) return@firstOrNull false
+                controller.gesture(strokes)
             }
         }
-        if (executed) return true
-        // 全部失败，才退回能力协商选出的后端做降级执行。
-        val fallback = preferred ?: capable ?: run {
-            logBus.debug("$summary → 无可用后端 ✗")
-            return false
+        if (executed != null) {
+            if (strokes.size > 1 && !executed.supportsMultiTouch()) {
+                logBus.warn("$summary 当前后端仅能顺序执行，无法同时多指触摸")
+            }
+            logBus.debug("$summary${executed.resultTag(true)}")
+            return true
         }
-        val result = withoutOverlayOnMainDisplay(touchPaths) { applyGestureFallback(fallback, strokes) }
+        if (controllers.targetDisplayId != target || InputCancellation.requested()) return false
+        // 精确后端已拒绝整条输入时不要在同一后端再次拆成点击，尤其是 HID 队列已满时。
+        if (preferred in candidates) return false
+        val fallback = preferred
+        if (controllers.isDisabled(fallback.mode) || !fallback.isReady()) return false
+        if (GestureRouting.needsMotionEvents(strokes) && fallback.supportsMotionEvents()) {
+            // DOWN 成功后仍可能中途失败，不能再重放一遍 swipe。
+            val ok = withoutOverlayOnMainDisplay(touchPaths) {
+                controllers.targetDisplayId == target && fallback.gesture(strokes)
+            }
+            logBus.debug("$summary 逐点执行${fallback.resultTag(ok)}")
+            return ok
+        }
+        val result = withoutOverlayOnMainDisplay(touchPaths) {
+            applyGestureFallback(fallback, strokes) {
+                controllers.targetDisplayId != target || InputCancellation.requested()
+            }
+        }
         val operations = "滑动 ${result.swipes} 次 / 点击 ${result.taps} 次 / 长按 ${result.holds} 次"
         if (result.droppedPoints > 0 || strokes.size > 1) {
             logBus.warn(
@@ -228,17 +241,6 @@ class InputApi(
             logBus.debug("$summary 降级执行：$operations${fallback.resultTag(result.ok)}")
         }
         return result.ok
-    }
-
-    private fun gestureCapableController(exclude: DeviceController?): DeviceController? {
-        val targetDisplay = controllers.targetDisplayId
-        return controllers.all().firstOrNull {
-            it !== exclude &&
-                !controllers.isDisabled(it.mode) &&
-                it.isReady() &&
-                it.supportsGesture() &&
-                (targetDisplay == null || it.supportsDisplayTarget())
-        }
     }
 
     // ---- 轨迹解析 ----
@@ -582,7 +584,7 @@ internal data class GestureFallbackResult(
 )
 
 /**
- * 不支持复杂轨迹的后端（Shizuku / Root / 旧固件 HID）的降级执行。
+ * 不支持逐点轨迹的后端（旧系统命令或旧固件 HID）的降级执行。
  *
  * - 连续移动段合并为**一次** [DeviceController.swipe]（起点 → 终点，时长求和）：中间点在
  *   这些后端上无法表达，若逐段下发，一次手势会变成 N-1 次独立 swipe，对分页型 UI 就会
@@ -596,6 +598,7 @@ internal data class GestureFallbackResult(
 internal fun applyGestureFallback(
     controller: DeviceController,
     strokes: List<GestureStroke>,
+    cancelled: () -> Boolean = { false },
 ): GestureFallbackResult {
     var sent = false
     var swipes = 0
@@ -608,6 +611,7 @@ internal fun applyGestureFallback(
         val points = stroke.points
         var i = 0
         while (i < points.size - 1) {
+            if (cancelled()) return GestureFallbackResult(false, swipes, taps, holds, droppedPoints)
             val from = points[i]
             val to = points[i + 1]
             if (from.x != to.x || from.y != to.y) {
@@ -624,8 +628,9 @@ internal fun applyGestureFallback(
                 }
                 droppedPoints += (j - i - 1).coerceAtLeast(0)
                 val ok = controller.swipe(from.x, from.y, end.x, end.y, duration.coerceAtLeast(1L))
-                sent = sent || ok
                 swipes++
+                if (!ok) return GestureFallbackResult(false, swipes, taps, holds, droppedPoints)
+                sent = true
                 i = j
             } else {
                 val duration = (to.timeMs - from.timeMs).coerceAtLeast(1L)
@@ -640,7 +645,8 @@ internal fun applyGestureFallback(
                 } else {
                     controller.longClick(from.x, from.y, duration).also { holds++ }
                 }
-                sent = sent || ok
+                if (!ok) return GestureFallbackResult(false, swipes, taps, holds, droppedPoints)
+                sent = true
                 i++
             }
         }
