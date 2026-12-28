@@ -7,7 +7,6 @@ import com.benton.izukijs.developer.DeveloperTuning
 import com.benton.izukijs.model.Capability
 import com.benton.izukijs.model.ControlMode
 import com.benton.izukijs.core.log.LogBus
-import kotlin.math.roundToInt
 
 /**
  * HID 控制后端。手机作 HID 主机，通过外部数位板狗以绝对坐标注入输入。
@@ -99,59 +98,11 @@ class HidController(
     override fun supportsGesture(): Boolean = client.supportsGesture()
 
     override fun gesture(strokes: List<GestureStroke>): Boolean {
-        val link = client
-        if (!link.isReady || !link.supportsGesture()) return false
-        var sent = false
-        for (stroke in strokes) {
-            for (frame in strokeToFrames(stroke)) {
-                logBus.debug("HID 手势帧: ${frame.toHex()}")
-                if (link.send(frame)) sent = true
-            }
-        }
-        return sent
-    }
-
-    private fun ByteArray.toHex(): String =
-        joinToString(" ") { "%02X".format(it) }
-
-    /**
-     * 把一条带时间戳的笔画转成若干 CMD_GESTURE 帧。每点 dt = 与上一点的时间差；
-     * 超过 [HidProtocol.MAX_GESTURE_POINTS] 时拆帧并用 KEEP_DOWN 续传，中途不抬手。
-     */
-    private fun strokeToFrames(stroke: GestureStroke): List<ByteArray> {
-        val points = stroke.points
-        if (points.size < 2) return emptyList()
-        val samples = ArrayList<HidProtocol.GestureSample>(points.size)
-        for (i in points.indices) {
-            val delta = if (i == 0) {
-                0L
-            } else {
-                (points[i].timeMs - points[i - 1].timeMs).coerceAtLeast(0L)
-            }
-            samples.add(
-                HidProtocol.GestureSample(
-                    x = points[i].x.roundToInt(),
-                    y = points[i].y.roundToInt(),
-                    deltaMs = delta.coerceAtMost(0xFFFFL).toInt(),
-                ),
-            )
-        }
-        val frames = ArrayList<ByteArray>()
-        var index = 0
-        var first = true
-        while (index < samples.size) {
-            val end = minOf(index + HidProtocol.MAX_GESTURE_POINTS, samples.size)
-            var flags = if (end < samples.size) HidProtocol.GESTURE_KEEP_DOWN else 0
-            // 首帧标记 START：让固件先抬手，避免上一条被打断的手势残留触点导致
-            // 本次从陈旧坐标（常见为 0,0）起滑。
-            if (first) {
-                flags = flags or HidProtocol.GESTURE_START
-                first = false
-            }
-            frames.add(HidProtocol.gesture(flags, samples.subList(index, end)))
-            index = end
-        }
-        return frames
+        if (!client.isReady || !client.supportsGesture()) return false
+        val frames = HidGestureFrames.build(strokes, client.maxGestureBytes) ?: return false
+        val accepted = client.sendGesture(frames)
+        logBus.debug("HID 手势 ${strokes.size} 段 / ${frames.size} 帧，整组入队=$accepted")
+        return accepted
     }
 
     private fun keyUsage(keyCode: Int): Int? = when {

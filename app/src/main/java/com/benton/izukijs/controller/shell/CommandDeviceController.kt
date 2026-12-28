@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import com.benton.izukijs.controller.DeviceController
+import com.benton.izukijs.controller.GestureStroke
+import com.benton.izukijs.controller.InputCancellation
 import com.benton.izukijs.controller.ShellResult
 import com.benton.izukijs.controller.TextInputMethod
 import com.benton.izukijs.model.Capability
@@ -47,6 +49,24 @@ abstract class CommandDeviceController(
     override fun capabilities(): Set<Capability> = supportedCapabilities
 
     override fun isReady(): Boolean = shell.isAvailable()
+
+    @Volatile private var motionEventsAvailable: Boolean? = null
+
+    override fun supportsMotionEvents(): Boolean {
+        motionEventsAvailable?.let { return it }
+        val help = runCatching { shell.run("cmd input help") }.getOrNull() ?: return false
+        if (help.exitCode != 0 || help.stdout.isBlank()) return false
+        return ShellGesturePath.advertised(help).also { motionEventsAvailable = it }
+    }
+
+    override fun gesture(strokes: List<GestureStroke>): Boolean {
+        val stroke = strokes.singleOrNull() ?: return false
+        val display = displayIdProvider()
+        if (!isReady() || !supportsMotionEvents()) return false
+        return ShellGesturePath.play(
+            stroke, display, shell::run, android.os.SystemClock::uptimeMillis, Thread::sleep,
+        ) { InputCancellation.requested() || displayIdProvider() != display }
+    }
 
     override fun supportsDisplayTarget(): Boolean =
         android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q

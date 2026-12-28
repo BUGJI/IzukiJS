@@ -86,25 +86,33 @@ class UsbHidLink(
     override fun supportsGesture(): Boolean =
         (session?.protocolVersion ?: 0) >= HidProtocol.MIN_GESTURE_VERSION
 
-    override fun send(payload: ByteArray): Boolean {
+    override fun send(payload: ByteArray): Boolean = enqueue(listOf(payload))
+
+    override fun sendGesture(frames: List<ByteArray>): Boolean {
+        if (!isReady || !supportsGesture()) return false
+        return enqueue(frames)
+    }
+
+    private fun enqueue(frames: List<ByteArray>): Boolean {
         val current = session ?: return false
-        if (!current.open) return false
-        val framed = UsbHidFraming.encode(payload) ?: run {
-            logBus.warn("USB HID：控制帧长度 ${payload.size} 超出 ${UsbHidFraming.MAX_PAYLOAD}，已丢弃")
-            return false
-        }
-        if (pendingWrites.incrementAndGet() > MAX_PENDING_WRITES) {
-            pendingWrites.decrementAndGet()
-            logBus.warn("USB HID 发送队列已满，丢弃一帧")
+        if (!current.open || frames.isEmpty() || frames.size > MAX_PENDING_WRITES) return false
+        val encoded = frames.map { UsbHidFraming.encode(it) ?: return false }
+        if (pendingWrites.addAndGet(encoded.size) > MAX_PENDING_WRITES) {
+            pendingWrites.addAndGet(-encoded.size)
+            logBus.warn("USB HID 发送队列空间不足，未入队 ${encoded.size} 帧")
             return false
         }
         writer.execute {
             try {
-                if (current.open && !current.write(framed)) {
-                    Log.w(TAG, "write failed (${framed.size} bytes)")
+                for (framed in encoded) {
+                    if (!current.open) break
+                    if (!current.write(framed)) {
+                        Log.w(TAG, "write failed (${framed.size} bytes)")
+                        break
+                    }
                 }
             } finally {
-                pendingWrites.decrementAndGet()
+                pendingWrites.addAndGet(-encoded.size)
             }
         }
         return true

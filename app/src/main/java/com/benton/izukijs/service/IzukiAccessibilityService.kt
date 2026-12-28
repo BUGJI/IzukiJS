@@ -149,13 +149,12 @@ class IzukiAccessibilityService : AccessibilityService(), AccessibilityServiceHa
 
     override fun performStrokes(strokes: List<GestureStroke>): Boolean {
         if (strokes.isEmpty()) return false
-        val builder = GestureDescription.Builder()
-        var strokeCount = 0
-        for (stroke in strokes) {
-            strokeCount += appendStroke(builder, stroke)
-        }
-        if (strokeCount == 0) return false
         return try {
+            // 超过手指数或时长上限时 addStroke 就可能抛异常，不能只包住 dispatchGesture。
+            val builder = GestureDescription.Builder()
+            for (stroke in strokes) {
+                if (appendStroke(builder, stroke) == 0) return false
+            }
             dispatchGesture(builder.build(), null, null)
         } catch (t: Throwable) {
             false
@@ -177,7 +176,7 @@ class IzukiAccessibilityService : AccessibilityService(), AccessibilityServiceHa
         if (points.size < 2) return 0
         val segments = buildSegments(points)
         var previous: GestureDescription.StrokeDescription? = null
-        var startTime = 0L
+        var startTime = points.first().timeMs.coerceAtLeast(0L)
         for ((index, segment) in segments.withIndex()) {
             val (path, durationMs) = segment
             val willContinue = index < segments.lastIndex

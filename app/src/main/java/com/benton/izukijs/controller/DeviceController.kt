@@ -117,10 +117,14 @@ interface PointerController {
 
 /**
  * 带时间戳的复杂轨迹（曲线 / 多段 / 多指 / 按住停顿）。
- * 目前仅无障碍后端支持；其余后端 [gesture] 恒为 false。
+ * 区分单指曲线、多指同时触摸和命令后端按点回放，避免把单指能力当成多指。
  */
 interface GestureController {
     fun supportsGesture(): Boolean = false
+
+    fun supportsMultiTouch(): Boolean = false
+
+    fun supportsMotionEvents(): Boolean = false
 
     fun gesture(strokes: List<GestureStroke>): Boolean = false
 }

@@ -69,6 +69,11 @@ class HidGattClient(
     /** 固件是否支持 CMD_GESTURE（复杂轨迹 / 停顿）。 */
     override fun supportsGesture(): Boolean = _protocolVersion >= HidProtocol.MIN_GESTURE_VERSION
 
+    @Volatile
+    private var negotiatedMtu = 23
+    override val maxGestureBytes: Int
+        get() = minOf(HidProtocol.MAX_FRAME_BYTES, negotiatedMtu - 3)
+
     private val handler = Handler(Looper.getMainLooper())
 
     private var bluetoothGatt: BluetoothGatt? = null
@@ -459,6 +464,7 @@ class HidGattClient(
 
     @SuppressLint("MissingPermission")
     private fun closeGatt() {
+        negotiatedMtu = 23
         handler.removeCallbacks(subscribeRunnable)
         handler.removeCallbacks(subscribeTimeout)
         runCatching { bluetoothGatt?.disconnect() }
@@ -511,7 +517,10 @@ class HidGattClient(
                     }
                     logBus.info("HID 狗已连接，协商 MTU…")
                     // 先请求 MTU，服务发现放到 onMtuChanged 里，避免同时占用 GATT 操作槽。
-                    runCatching { gatt.requestMtu(517) }
+                    negotiatedMtu = 23
+                    if (!runCatching { gatt.requestMtu(517) }.getOrDefault(false)) {
+                        onMtuChanged(gatt, 23, BluetoothGatt.GATT_FAILURE)
+                    }
                 }
 
                 BluetoothProfile.STATE_DISCONNECTED -> {
@@ -588,6 +597,8 @@ class HidGattClient(
 
         @SuppressLint("MissingPermission")
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (gatt !== bluetoothGatt) return
+            if (status == BluetoothGatt.GATT_SUCCESS && mtu >= 23) negotiatedMtu = mtu
             // 部分机型会重复回调 onMtuChanged；只发起一次服务发现，避免 GATT 命令冲突。
             if (servicesDiscovered || discoveryInFlight) return
             discoveryInFlight = true
@@ -685,14 +696,19 @@ class HidGattClient(
     // ---- 下发 ----
 
     /** 入队一帧控制数据。返回 true 表示已接受（并不代表已发送成功）。 */
-    override fun send(payload: ByteArray): Boolean {
+    override fun send(payload: ByteArray): Boolean = enqueue(listOf(payload), gesture = false)
+
+    override fun sendGesture(frames: List<ByteArray>): Boolean = enqueue(frames, gesture = true)
+
+    private fun enqueue(frames: List<ByteArray>, gesture: Boolean): Boolean {
         if (bluetoothGatt == null || controlChar == null || !hasPermissions()) return false
         synchronized(pendingWrites) {
-            if (pendingWrites.size >= MAX_PENDING_WRITES) {
-                logBus.warn("HID 发送队列已满，丢弃一帧")
+            if (gesture && (!isReady || !supportsGesture() || frames.any { it.size > maxGestureBytes })) return false
+            if (frames.isEmpty() || frames.size > MAX_PENDING_WRITES - pendingWrites.size) {
+                logBus.warn("HID 发送队列空间不足，未入队 ${frames.size} 帧")
                 return false
             }
-            pendingWrites.addLast(payload)
+            pendingWrites.addAll(frames)
         }
         drainWrites()
         return true

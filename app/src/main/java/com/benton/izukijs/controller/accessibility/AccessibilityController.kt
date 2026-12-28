@@ -54,6 +54,8 @@ class AccessibilityController(
 
     override fun supportsGesture(): Boolean = true
 
+    override fun supportsMultiTouch(): Boolean = true
+
     override fun gesture(strokes: List<GestureStroke>): Boolean =
         service?.performStrokes(strokes) ?: false
 
