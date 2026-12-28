@@ -2,6 +2,7 @@ package com.benton.izukijs.vision
 
 import android.graphics.Bitmap
 import com.benton.izukijs.core.log.LogBus
+import com.benton.izukijs.ocr.OcrLine
 import com.benton.izukijs.ocr.OcrLineSynthesis
 import com.benton.izukijs.ocr.OcrProcessor
 import org.opencv.android.Utils
@@ -28,6 +29,7 @@ internal class OcrRecognizer(
         screen: Bitmap,
         rois: List<Box>,
         spec: OcrSpec,
+        cache: OcrFrameCache? = null,
     ): List<VisionResult> {
         if (rois.isEmpty()) return emptyList()
         if (spec.onlyRec) {
@@ -41,45 +43,59 @@ internal class OcrRecognizer(
 
         val results = ArrayList<VisionResult>()
         for (roi in rois) {
-            val crop = if (roi.left == 0 && roi.top == 0 && roi.width == screen.width && roi.height == screen.height) {
-                screen
-            } else {
-                Bitmap.createBitmap(screen, roi.left, roi.top, roi.width, roi.height)
-            }
-            var filtered: Bitmap? = null
-            try {
-                filtered = applyColorFilter(crop, spec.colorFilter)
-                val recognized = processor.recognize(filtered) ?: continue
-                val lines = OcrLineSynthesis.synthesize(recognized.blocks)
-                for (line in lines) {
-                    val confidence = line.confidence
-                    if (confidence != null && confidence < spec.threshold) continue
+            val key = cache?.key(roi, spec)
+            val lines = key?.let { cache[it] } ?: readLines(screen, roi, spec, cache, key) ?: continue
+            for (line in lines) {
+                val confidence = line.confidence
+                if (confidence != null && confidence < spec.threshold) continue
 
-                    var text = line.text.trim()
-                    for ((regex, format) in replace) {
-                        text = runCatching { regex.replace(text, format) }.getOrDefault(text)
-                    }
-                    if (expected.isNotEmpty() && expected.none { it.containsMatchIn(text) }) continue
-
-                    results.add(
-                        VisionResult(
-                            box = Box(
-                                roi.left + line.left,
-                                roi.top + line.top,
-                                roi.left + line.right,
-                                roi.top + line.bottom,
-                            ),
-                            score = confidence ?: 1.0,
-                            text = text,
-                        ),
-                    )
+                var text = line.text.trim()
+                for ((regex, format) in replace) {
+                    text = runCatching { regex.replace(text, format) }.getOrDefault(text)
                 }
-            } finally {
-                if (filtered != null && filtered !== crop) filtered.recycle()
-                if (crop !== screen) crop.recycle()
+                if (expected.isNotEmpty() && expected.none { it.containsMatchIn(text) }) continue
+
+                results.add(
+                    VisionResult(
+                        box = Box(
+                            roi.left + line.left,
+                            roi.top + line.top,
+                            roi.left + line.right,
+                            roi.top + line.bottom,
+                        ),
+                        score = confidence ?: 1.0,
+                        text = text,
+                    ),
+                )
             }
         }
         return results
+    }
+
+    private fun readLines(
+        screen: Bitmap,
+        roi: Box,
+        spec: OcrSpec,
+        cache: OcrFrameCache?,
+        key: OcrFrameCache.Key?,
+    ): List<OcrLine>? {
+        val crop = if (roi.left == 0 && roi.top == 0 && roi.width == screen.width && roi.height == screen.height) {
+            screen
+        } else {
+            Bitmap.createBitmap(screen, roi.left, roi.top, roi.width, roi.height)
+        }
+        var filtered: Bitmap? = null
+        try {
+            filtered = applyColorFilter(crop, spec.colorFilter)
+            val recognized = processor.recognize(filtered) ?: return null
+            val lines = OcrLineSynthesis.synthesize(recognized.blocks)
+            // 过滤失败会回退到原图，这次结果不能冒充过滤后的识别，后续子条件仍可重试。
+            if (key != null && (spec.colorFilter == null || filtered !== crop)) cache?.put(key, lines)
+            return lines
+        } finally {
+            if (filtered != null && filtered !== crop) filtered.recycle()
+            if (crop !== screen) crop.recycle()
+        }
     }
 
     private fun IntArray.toScalarArray(): DoubleArray {

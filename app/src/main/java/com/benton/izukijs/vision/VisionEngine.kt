@@ -40,7 +40,8 @@ class VisionEngine(
             mat
         }
         return try {
-            exec(spec, screen, screenMat, refs)
+            val ocrCache = if (spec is AndSpec || spec is OrSpec) OcrFrameCache() else null
+            exec(spec, screen, screenMat, refs, ocrCache)
         } finally {
             if (screenMat.isInitialized()) screenMat.value.release()
         }
@@ -109,6 +110,7 @@ class VisionEngine(
         screen: Bitmap,
         screenMat: Lazy<Mat>,
         refs: MutableMap<String, List<VisionResult>>,
+        ocrCache: OcrFrameCache?,
     ): List<VisionResult> = when (spec) {
         is TemplateMatchSpec -> {
             val rois = RoiResolver.resolve(spec.roi, refs, screen.width, screen.height)
@@ -163,7 +165,7 @@ class VisionEngine(
                 emptyList()
             } else {
                 PerfMetrics.measure("vision.ocr") {
-                    finalize(spec, recognizer.recognize(screen, rois, spec))
+                    finalize(spec, recognizer.recognize(screen, rois, spec, ocrCache))
                 }
             }
         }
@@ -172,7 +174,7 @@ class VisionEngine(
             val subResults = ArrayList<List<VisionResult>>(spec.allOf.size)
             var allHit = true
             for (sub in spec.allOf) {
-                val result = exec(sub.spec, screen, screenMat, refs)
+                val result = exec(sub.spec, screen, screenMat, refs, ocrCache)
                 sub.subName?.let { refs[it] = result }
                 subResults.add(result)
                 if (result.isEmpty()) {
@@ -194,7 +196,7 @@ class VisionEngine(
         is OrSpec -> {
             var hit: List<VisionResult> = emptyList()
             for (sub in spec.anyOf) {
-                val result = exec(sub.spec, screen, screenMat, refs)
+                val result = exec(sub.spec, screen, screenMat, refs, ocrCache)
                 sub.subName?.let { refs[it] = result }
                 if (result.isNotEmpty()) {
                     hit = result
