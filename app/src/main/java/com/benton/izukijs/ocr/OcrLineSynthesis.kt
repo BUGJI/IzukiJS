@@ -40,6 +40,21 @@ data class OcrLineMatch(
  */
 object OcrLineSynthesis {
 
+    /** 文字块只追加。随行维护上下边界，避免每次判断归属都重新遍历整行。 */
+    private class Row(first: OcrBlock) {
+        val blocks = mutableListOf(first)
+        var top = first.top
+            private set
+        var bottom = first.bottom
+            private set
+
+        fun add(block: OcrBlock) {
+            blocks.add(block)
+            top = minOf(top, block.top)
+            bottom = maxOf(bottom, block.bottom)
+        }
+    }
+
     /**
      * 行聚合参数。默认值保持原有自适应行为；显式指定时用于脚本 / MCP 的稳定输出。
      *
@@ -53,11 +68,11 @@ object OcrLineSynthesis {
     fun synthesize(blocks: List<OcrBlock>, options: Options = Options()): List<OcrLine> {
         if (blocks.isEmpty()) return emptyList()
         val sorted = blocks.sortedWith(compareBy({ it.y }, { it.left }))
-        val rows = ArrayList<MutableList<OcrBlock>>()
+        val rows = ArrayList<Row>()
         for (block in sorted) {
             val row = rows.firstOrNull { sameRow(it, block, options.maxGapY) }
             if (row == null) {
-                rows.add(mutableListOf(block))
+                rows.add(Row(block))
             } else {
                 row.add(block)
             }
@@ -68,12 +83,12 @@ object OcrLineSynthesis {
     }
 
     private fun sameRow(
-        row: MutableList<OcrBlock>,
+        row: Row,
         block: OcrBlock,
         maxGapY: Int?,
     ): Boolean {
-        val rowTop = row.minOf { it.top }
-        val rowBottom = row.maxOf { it.bottom }
+        val rowTop = row.top
+        val rowBottom = row.bottom
         val rowHeight = (rowBottom - rowTop).coerceAtLeast(1)
         val overlap = minOf(rowBottom, block.bottom) - maxOf(rowTop, block.top)
         if (overlap > 0 && overlap >= minOf(rowHeight, block.height).coerceAtLeast(1) / 2) {
@@ -84,10 +99,9 @@ object OcrLineSynthesis {
         return kotlin.math.abs(center - block.y) <= limit
     }
 
-    private fun splitIntoSegments(row: List<OcrBlock>, maxGapX: Int?): List<OcrLine> {
-        val ordered = row.sortedBy { it.left }
-        if (ordered.isEmpty()) return emptyList()
-        val lineHeight = (ordered.maxOf { it.bottom } - ordered.minOf { it.top }).coerceAtLeast(1)
+    private fun splitIntoSegments(row: Row, maxGapX: Int?): List<OcrLine> {
+        val ordered = row.blocks.sortedBy { it.left }
+        val lineHeight = (row.bottom - row.top).coerceAtLeast(1)
         val maxGap = maxGapX ?: maxOf(MIN_JOIN_GAP_PX, (lineHeight * JOIN_GAP_FACTOR).toInt())
         val segments = ArrayList<MutableList<OcrBlock>>()
         var current = mutableListOf(ordered.first())
