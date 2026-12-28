@@ -123,7 +123,7 @@ adb forward tcp:8765 tcp:8765
 | `app` | `action=launch`（package；命中黑名单则拒绝）或 `action=open_url`（url） |
 | `batch` | 一次调用顺序执行多个动作：`actions=[{tool,arguments}]`；默认失败即停并回传每步结果（含 `elapsed_ms`） |
 | `get_result` / `list_operations` | 查询异步操作结果 / 列出最近操作 |
-| `read_logs` | 读取应用最近日志尾部（`lines` 1~2000，默认 200），支持 `level` / `since_ms` / `grep`；传 `run_id` 可读取某次脚本运行的配对日志 |
+| `read_logs` | 从应用日志末尾 256 KiB 内按 `level` / `since_ms` / `grep` 筛选完整记录，返回最近 `lines` 条（1~2000，默认 200），按写入顺序排列。传 `run_id` 可读取某次脚本运行的配对日志 |
 | `get_run_log` | 按 `run_id` 读取一次脚本运行的状态、耗时、错误与日志尾部 |
 | `docs` | 读取打包在应用内的开发文档（仓库 `docs/` 镜像）：`action=list` 返回索引，`action=read` + `name` 读取正文；大文档用 `offset` / `max_chars`（默认 8000，范围 1000~40000）分页，返回 `next_offset`。文档可能滞后于当前版本 |
 
@@ -256,7 +256,7 @@ adb forward tcp:8765 tcp:8765
 | `izuki://status` | 就绪的控制后端、当前运行脚本（JSON） |
 | `izuki://scripts` | 脚本列表（JSON） |
 | `izuki://scripts/{id}` | 指定脚本源码 |
-| `izuki://logs` | 最近日志（尾部） |
+| `izuki://logs` | 应用日志末尾 64 KiB 内最近 200 条完整记录，末尾换行不占条数 |
 | `izuki://audit` | MCP 工具调用审计日志（JSONL，敏感参数脱敏） |
 | `izuki://screenshot` | 当前屏幕截图（`blob`，JPEG Base64，75% 缩放） |
 | `izuki://docs` | 开发文档索引（JSON，含文件名、标题、字节数、说明） |
