@@ -2,7 +2,6 @@ package com.benton.izukijs.vision
 
 import com.benton.izukijs.core.log.LogBus
 import com.benton.izukijs.developer.DeveloperTuning
-import java.util.PriorityQueue
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -15,7 +14,7 @@ import org.opencv.core.Rect as CvRect
  * 模板匹配（找图）。
  *
  * 参考 MaaFramework `TemplateMatcher`：多模板、每模板阈值、可配置 method、绿色掩码、
- * 单次扫描局部极大值 + IoU NMS。分数统一为「越高越好」。
+ * 局部极大值 + 按候选框覆盖率去重。分数统一为「越高越好」。
  */
 internal class TemplateMatcher(
     private val logBus: LogBus,
@@ -29,107 +28,89 @@ internal class TemplateMatcher(
     ): List<VisionResult> {
         if (screen.empty() || templates.isEmpty()) return emptyList()
 
-        val collected = ArrayList<VisionResult>()
-        val limit = DeveloperTuning.current.maxImageMatches.coerceAtLeast(1)
-
-        for (index in templates.indices) {
-            val template = templates[index]
-            if (template.empty()) continue
-            val threshold = spec.thresholds.getOrElse(index) { spec.thresholds.last() }
-            val method = normalizeMethod(spec.method)
-            val mask = if (spec.greenMask) createGreenMask(template) else null
-
-            try {
-                for (roi in rois) {
-                    if (template.cols() > roi.width || template.rows() > roi.height) {
-                        logBus.debug("找图跳过：模板大于查找区域 ${template.cols()}×${template.rows()} / ${roi.width}×${roi.height}")
-                        continue
-                    }
-                    val region = screen.submat(CvRect(roi.left, roi.top, roi.width, roi.height))
-                    val result = Mat()
-                    try {
-                        if (mask != null && !mask.empty()) {
+        val peaks = TemplatePeaks(DeveloperTuning.current.maxImageMatches)
+        val retained = ArrayList<Mat>()
+        var remainingBytes = SCORE_CACHE_BYTES
+        val method = normalizeMethod(spec.method)
+        try {
+            for ((index, template) in templates.withIndex()) {
+                if (template.empty()) continue
+                val threshold = spec.thresholds.getOrElse(index) { spec.thresholds.last() }
+                val width = template.cols()
+                val height = template.rows()
+                val mask = if (spec.greenMask) createGreenMask(template) else null
+                try {
+                    for (roi in rois) {
+                        if (width > roi.width || height > roi.height) continue
+                        var cached: Mat? = null
+                        peaks.add { kept ->
+                            // 首次读取时复用本模板的掩码。超出预算的补查仍在同一帧执行，不能引用已释放的掩码。
+                            val retryMask = if (kept.isNotEmpty() && cached == null && spec.greenMask) {
+                                createGreenMask(template)
+                            } else null
+                            val scores = cached ?: Mat()
                             try {
-                                Imgproc.matchTemplate(region, template, result, method, mask)
-                            } catch (t: Throwable) {
-                                logBus.warn("模板掩码匹配失败，回退为无掩码: ${t.message}")
-                                Imgproc.matchTemplate(region, template, result, method)
-                            }
-                        } else {
-                            Imgproc.matchTemplate(region, template, result, method)
-                        }
-                        // SQDIFF 系列分数越低越好；先归一化到 0..1，再翻转为越高越好。
-                        if (method == Imgproc.TM_SQDIFF || method == Imgproc.TM_SQDIFF_NORMED) {
-                            if (method == Imgproc.TM_SQDIFF) {
-                                val scale = 1.0 / (template.cols().toDouble() * template.rows() * 255.0 * 255.0)
-                                Core.multiply(result, Scalar(scale), result)
-                            }
-                            val ones = Mat.ones(Size(result.cols().toDouble(), result.rows().toDouble()), CvType.CV_32F)
-                            try {
-                                Core.subtract(ones, result, result)
+                                if (cached == null) {
+                                    val activeMask = if (kept.isEmpty()) mask else retryMask
+                                    computeScores(screen, roi, template, method, activeMask, scores)
+                                }
+                                val page = peaks.scan(roi, width, height, threshold, kept) { y, row ->
+                                    scores.get(y, 0, row)
+                                }
+                                if (kept.isEmpty() && page.overflow) {
+                                    val bytes = scores.total() * scores.elemSize()
+                                    if (bytes <= remainingBytes || (templates.size == 1 && rois.size == 1)) {
+                                        retained.add(scores)
+                                        cached = scores
+                                        remainingBytes -= bytes
+                                    }
+                                }
+                                page
                             } finally {
-                                ones.release()
+                                retryMask?.release()
+                                if (scores !== cached) scores.release()
                             }
                         }
-                        collected.addAll(collect(result, roi, template.cols(), template.rows(), threshold, limit))
-                    } finally {
-                        result.release()
-                        region.release()
                     }
+                } finally {
+                    mask?.release()
                 }
-            } finally {
-                mask?.release()
             }
+            return peaks.finish()
+        } finally {
+            retained.forEach { it.release() }
         }
-
-        if (collected.isEmpty()) return emptyList()
-        // 不能固定 0.1：用户可能把阈值设得更低，NMS 不应再次过滤。
-        return nmsByScore(collected, NMS_THRESHOLD, spec.thresholds.minOrNull() ?: 0.0)
     }
 
-    private fun collect(
-        result: Mat,
-        roi: Box,
-        templateWidth: Int,
-        templateHeight: Int,
-        threshold: Double,
-        limit: Int,
-    ): List<VisionResult> {
-        val resultWidth = result.cols()
-        val resultHeight = result.rows()
-        if (resultWidth <= 0 || resultHeight <= 0) return emptyList()
-
-        val maxCandidates = (limit * 4).coerceAtLeast(32).coerceAtMost(MAX_CANDIDATES)
-        val heap = PriorityQueue<VisionResult>(maxCandidates + 1, compareBy { it.score })
-        val rows = Array(3) { FloatArray(resultWidth) }
-        result.get(0, 0, rows[0])
-        if (resultHeight > 1) result.get(1, 0, rows[1])
-
-        for (y in 0 until resultHeight) {
-            val current = rows[y % 3]
-            val previous = if (y > 0) rows[(y - 1) % 3] else null
-            val next = if (y + 1 < resultHeight) rows[(y + 1) % 3] else null
-            for (x in 0 until resultWidth) {
-                val value = current[x]
-                if (!value.isFinite() || value < threshold) continue
-                // 只保留局部极大值，避免平坦区域产生大量候选。
-                if (x > 0 && current[x - 1] >= value) continue
-                if (previous != null && previous[x] >= value) continue
-                if (x + 1 < resultWidth && current[x + 1] > value) continue
-                if (next != null && next[x] > value) continue
-
-                val box = Box(
-                    left = roi.left + x,
-                    top = roi.top + y,
-                    right = roi.left + x + templateWidth,
-                    bottom = roi.top + y + templateHeight,
-                )
-                heap.add(VisionResult(box = box, score = value.toDouble()))
-                if (heap.size > maxCandidates) heap.poll()
+    private fun computeScores(screen: Mat, roi: Box, template: Mat, method: Int, mask: Mat?, result: Mat) {
+        val region = screen.submat(CvRect(roi.left, roi.top, roi.width, roi.height))
+        try {
+            if (mask != null && !mask.empty()) {
+                try {
+                    Imgproc.matchTemplate(region, template, result, method, mask)
+                } catch (t: Throwable) {
+                    logBus.warn("模板掩码匹配失败，回退为无掩码: ${t.message}")
+                    Imgproc.matchTemplate(region, template, result, method)
+                }
+            } else {
+                Imgproc.matchTemplate(region, template, result, method)
             }
-            if (y + 2 < resultHeight) result.get(y + 2, 0, rows[(y + 2) % 3])
+            // SQDIFF 系列分数越低越好，先归一化到 0..1，再翻转为越高越好。
+            if (method == Imgproc.TM_SQDIFF || method == Imgproc.TM_SQDIFF_NORMED) {
+                if (method == Imgproc.TM_SQDIFF) {
+                    val scale = 1.0 / (template.cols().toDouble() * template.rows() * 255.0 * 255.0)
+                    Core.multiply(result, Scalar(scale), result)
+                }
+                val ones = Mat.ones(Size(result.cols().toDouble(), result.rows().toDouble()), CvType.CV_32F)
+                try {
+                    Core.subtract(ones, result, result)
+                } finally {
+                    ones.release()
+                }
+            }
+        } finally {
+            region.release()
         }
-        return heap.toList()
     }
 
     private fun createGreenMask(template: Mat): Mat? {
@@ -156,7 +137,7 @@ internal class TemplateMatcher(
     }
 
     private companion object {
-        const val NMS_THRESHOLD = 0.2
-        const val MAX_CANDIDATES = 4096
+        /** 多来源只暂存溢出的分数矩阵，单来源直接复用原矩阵。 */
+        const val SCORE_CACHE_BYTES = 16L * 1024 * 1024
     }
 }
