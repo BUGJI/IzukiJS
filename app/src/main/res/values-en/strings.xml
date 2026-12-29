@@ -1106,6 +1106,7 @@
     <string name="editor_loading">Loading…</string>
     <string name="editor_load_failed">Failed to read the script. Try again.</string>
     <string name="editor_not_found">Script not found: %1$s</string>
+    <string name="editor_recover_draft">This draft is unsaved. Restore the original file and retry, or save a copy.</string>
     <string name="editor_save_failed">Save failed</string>
     <string name="editor_unsaved">Unsaved</string>
     <string name="editor_saving">Saving…</string>
@@ -1143,6 +1144,8 @@
     <string name="editor_variables_env">Run parameters (env)</string>
     <string name="editor_variables_state">Run state (state)</string>
     <string name="editor_variables_empty">(empty)</string>
+    <string name="editor_history_legacy">Shared legacy history</string>
+    <string name="editor_history_legacy_hint">These versions may belong to other scripts. Check the preview before restoring.</string>
     <string name="editor_history_loading">Loading…</string>
     <string name="editor_history_empty">No versions yet. Older content is archived automatically after you save changes.</string>
     <string name="editor_history_blank">(empty)</string>
@@ -1150,6 +1153,7 @@
     <string name="editor_restore_confirm_title">Restore this version?</string>
     <string name="editor_restore_confirm_message">The current content is saved to history first. The editor will switch to this version; you can undo it.</string>
     <string name="editor_history_restored">Version restored</string>
+    <string name="editor_history_backup_failed">Could not back up the current text. Restore cancelled. Check available storage and retry.</string>
     <string name="editor_history_restore_failed">Failed to read version</string>
     <string name="editor_conflict_title">Script changed elsewhere</string>
     <string name="editor_conflict_message">The file for “%1$s” no longer matches the editor\'s save base. Auto-save is paused; choose how to resolve it.</string>

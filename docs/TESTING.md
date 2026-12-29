@@ -58,7 +58,7 @@ Instrumentation 测试需要连接设备：
 | 录制 | `RecordingStoreTest`、`RecordingReplayTest`、`RecordingScriptExporterTest`、`RecordingSuppressionTest`、`RecordingUserActionTest`、`RecordTypesTest` |
 | 控制协议 / 能力协商 | `ControllerManagerTest`、`BackendConformanceTest`、`HidProtocolTest`、`HidProtocolGestureTest`、`AdbShellProtocolTest`、`NodeCriteriaMatchTest`、`ScreenAnimationProbeTest`、`ImeStateProbeTest` |
 | 触摸 / 解锁轨迹 | `TouchStreamParserTest`、`UnlockGestureCodecTest`、`TouchCoordMapperTest`、`MultiTouchParserTest` |
-| 脚本编辑器 | `EditorTextOpsTest`、`ApiSuggestionsTest`、`EditorHistoryTest`、`EditorPersistQueueTest` |
+| 脚本编辑器 | `EditorTextOpsTest`、`ApiSuggestionsTest`、`EditorHistoryTest`、`EditorPersistQueueTest`、`ScriptHistoryRepositoryTest` |
 | 运行状态机 | `RunGateTest`、`JsLifecycleTest`、`RunStatusResolverTest`、`RunFailureTextTest`、`UiautomatorDumpBudgetTest` |
 | API 契约 / 能力闸门 | `ScriptApiCatalogTest`、`ScriptApiCompatibilityTest`、`ScriptCapabilityGateTest`、`ScriptNeedsTest` |
 | QuickJS 真机中断 | `QuickJsInterruptInstrumentedTest`（`connectedDebugAndroidTest` 运行，需设备 / 模拟器） |
@@ -198,6 +198,14 @@ PASS / FAIL / WARN / SKIP 写入应用日志。`ROUNDS` 控制截图 / 识别重
 - 撤销权限后，能力协商是否回退到可用后端，而不是继续报成功；
 - 切换脚本目录后，脚本列表、`require`、定时任务 / 编排 / 订阅是否仍按 id 找到脚本；
   外部修改文件后返回列表是否自动刷新，编辑器保存是否触发内容冲突提示；
+- 在脚本中心分别修改两个等长中文名脚本并保存，确认菜单「版本历史」各自只列出自己的内容。
+  重命名或删除其中一个后检查另一个的历史。旧版共享记录仅在单独入口显示并标明来源可能不同；
+  `EditorVersionHistoryTest` 从编辑器菜单验证恢复、撤销、项目切换和备份失败保护，并检查改名失败的历史归属。
+  另用内容相同的入口与子文件模拟文件移除，再重建 Compose 保存状态，验证不会把草稿写到其他文件。
+  模拟项目文件读取延迟，在关闭选择器后继续输入并返回，确认新内容只保存到原文件。
+  在旧内容正在留档时撤销并连续返回，验证最终内容和退出次数。返回保存期间继续输入时，新文字仍应保留在编辑区。
+  核对返回确认、另存副本、恢复原文件后重试，以及文件列表过期和冲突重载失败时的编辑区内容。可在专用测试设备上执行
+  `./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.benton.izukijs.ui.editor.EditorVersionHistoryTest`；
 - 终止策略下旧脚本 15 秒未退出时，新脚本启动后通知、虚拟屏、前台服务与脚本录制是否归新 run
   所有；旧脚本恢复后是否按「停止」收尾且不再操作设备。
 

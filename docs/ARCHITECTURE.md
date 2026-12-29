@@ -349,7 +349,7 @@ RemoteLinkService（前台服务保活）
 |---|---|
 | `scripts/*.js` | 用户脚本；文件名即脚本 id（可被脚本根目录重定向） |
 | `projects/<id>/` | 多文件项目；根目录同样可被重定向 |
-| `script_history/<scriptId>/<timestamp>.js` | 脚本历史版本（10 分钟节流，最多 20 个） |
+| `script_history/<key>/<timestamp>.js` | 版本历史（10 分钟节流，最多 20 个）。无歧义的短 ASCII id 沿用原目录，其他 id 使用 `~` 加完整 id 的 SHA-256。旧版含下划线的目录仅供单独查看和恢复 |
 | `logs/app.log` | 运行日志，格式 `时间戳|级别|内容` |
 | `recordings/<id>/` | 操作录制：`meta.json` + `events.jsonl` + 帧文件 |
 | `global_env.json` | 全局环境变量 |

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
@@ -339,6 +340,8 @@ class ScriptRepository(
                 desired
             }
             val target = File(parent, filename)
+            if (target == script.file) return@synchronized script
+            check(!target.exists()) { "目标文件已存在: $filename" }
             check(script.file.renameTo(target)) { "模块重命名失败: ${script.id}" }
             val relative = target.relativeTo(projectRoot).invariantSeparatorsPath
             history.move(script.id, "${projectRoot.name}/$relative")
@@ -347,7 +350,7 @@ class ScriptRepository(
         }
         val id = uniqueId(sanitize(newName))
         val target = File(scriptsDir, id + EXTENSION)
-        script.file.renameTo(target)
+        check(script.file.renameTo(target)) { "脚本重命名失败: ${script.id}" }
         history.move(script.id, id)
         bumpRevision()
         target.toScriptInfo()
@@ -407,6 +410,19 @@ class ScriptRepository(
     suspend fun findAsync(id: String): ScriptInfo? = withContext(Dispatchers.IO) { find(id) }
 
     suspend fun readAsync(script: ScriptInfo): String = withContext(Dispatchers.IO) { read(script) }
+
+    /** 编辑器不能用空字符串代替读取失败，否则重载时会清空已有草稿。 */
+    internal suspend fun readForEditorAsync(script: ScriptInfo): String? = withContext(Dispatchers.IO) {
+        synchronized(fileLock) {
+            try {
+                script.file.readText()
+            } catch (_: IOException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            }
+        }
+    }
 
     suspend fun createAsync(name: String, content: String = DEFAULT_SCRIPT): ScriptInfo =
         withContext(Dispatchers.IO) { create(name, content) }
