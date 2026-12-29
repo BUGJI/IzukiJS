@@ -58,6 +58,7 @@ Instrumentation 测试需要连接设备：
 | 录制 | `RecordingStoreTest`、`RecordingReplayTest`、`RecordingScriptExporterTest`、`RecordingSuppressionTest`、`RecordingUserActionTest`、`RecordTypesTest` |
 | 控制协议 / 能力协商 | `ControllerManagerTest`、`BackendConformanceTest`、`HidProtocolTest`、`HidProtocolGestureTest`、`AdbShellProtocolTest`、`NodeCriteriaMatchTest`、`ScreenAnimationProbeTest`、`ImeStateProbeTest` |
 | 触摸 / 解锁轨迹 | `TouchStreamParserTest`、`UnlockGestureCodecTest`、`TouchCoordMapperTest`、`MultiTouchParserTest` |
+| 脚本编辑器 | `EditorTextOpsTest`、`ApiSuggestionsTest`、`EditorHistoryTest`、`EditorPersistQueueTest` |
 | 运行状态机 | `RunGateTest`、`JsLifecycleTest`、`RunStatusResolverTest`、`RunFailureTextTest`、`UiautomatorDumpBudgetTest` |
 | API 契约 / 能力闸门 | `ScriptApiCatalogTest`、`ScriptApiCompatibilityTest`、`ScriptCapabilityGateTest`、`ScriptNeedsTest` |
 | QuickJS 真机中断 | `QuickJsInterruptInstrumentedTest`（`connectedDebugAndroidTest` 运行，需设备 / 模拟器） |

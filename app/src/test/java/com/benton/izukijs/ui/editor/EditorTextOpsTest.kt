@@ -21,6 +21,24 @@ class EditorTextOpsTest {
     }
 
     @Test
+    fun codeFromCursorRespectsJavaScriptLineTerminators() {
+        for (separator in listOf("\n", "\r", "\r\n", "\u2028", "\u2029")) {
+            val prefix = "skip();$separator"
+            val suffix = "run();\nfinish();"
+            assertEquals(suffix, EditorTextOps.codeFromCursor(prefix + suffix, prefix.length))
+            assertEquals("", EditorTextOps.codeFromCursor(prefix, prefix.length))
+        }
+    }
+
+    @Test
+    fun codeFromCursorTreatsCrLfAsOneBreak() {
+        val text = "a\r\nb"
+        assertEquals(text, EditorTextOps.codeFromCursor(text, 1))
+        assertEquals("b", EditorTextOps.codeFromCursor(text, 2))
+        assertEquals("b", EditorTextOps.codeFromCursor(text, 3))
+    }
+
+    @Test
     fun nextMatchWrapsAround() {
         assertEquals(0, EditorTextOps.nextMatch(-1, 3))
         assertEquals(1, EditorTextOps.nextMatch(0, 3))

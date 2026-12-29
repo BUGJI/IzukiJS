@@ -102,4 +102,26 @@ class EditorHistoryTest {
         assertEquals(second, history.undo(state("abc")))
         assertEquals(first, history.undo(second))
     }
+
+    @Test
+    fun typingRightAfterCompletionCanBeUndoneWithoutLosingTheCompletion() {
+        history.record(state("app.la"), force = true)
+        now += 1
+        history.record(state("app.launch("), force = false)
+        assertEquals(state("app.launch("), history.undo(state("app.launch(x")))
+        assertEquals(state("app.la"), history.undo(state("app.launch(")))
+    }
+
+    @Test
+    fun clockRollbackAndResetAtZeroStartNewSteps() {
+        now = 100L
+        history.record(state("a"), force = false)
+        now = 80L
+        history.record(state("ab"), force = false)
+        history.resetCoalescing()
+        now = 90L
+        history.record(state("abc"), force = false)
+        assertEquals(state("abc"), history.undo(state("abcd")))
+        assertEquals(state("ab"), history.undo(state("abc")))
+    }
 }

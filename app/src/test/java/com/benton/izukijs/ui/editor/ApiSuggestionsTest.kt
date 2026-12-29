@@ -50,4 +50,13 @@ class ApiSuggestionsTest {
         assertEquals(text.indexOf("()"), ApiSuggestions.tokenEnd(text, cursor))
         assertEquals(14, ApiSuggestions.tokenEnd("selector.click", 14))
     }
+
+    @Test
+    fun noCompletionLeaksAcrossLineBreak() {
+        for (end in listOf("\n", "\r", "\r\n", "\u2028", "\u2029")) {
+            val text = "selector.fi$end"
+            assertNull(ApiSuggestions.tokenAt(text, text.length))
+            assertEquals(text.length, ApiSuggestions.tokenStart(text, text.length))
+        }
+    }
 }
