@@ -13,7 +13,7 @@ data class ApiSuggestion(val text: String)
  */
 object ApiSuggestions {
 
-    private val TOKEN = Regex("""[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z0-9_$]*)?$""")
+    private val TOKEN = Regex("""[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z0-9_$]*)?\z""")
 
     private val TOP_LEVEL: List<ApiSuggestion> =
         ScriptApiCatalog.namespaces.map { ApiSuggestion("${it.name}.") } +

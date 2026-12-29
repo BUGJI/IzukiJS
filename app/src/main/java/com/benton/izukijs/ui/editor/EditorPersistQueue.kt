@@ -1,5 +1,6 @@
 package com.benton.izukijs.ui.editor
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,57 +15,39 @@ sealed interface PersistOutcome {
 }
 
 /**
- * 按脚本串行化写盘，并保证“被更新内容取代”的调用等待最终写入结果。
- *
- * - 版本号在调用时分配，写锁保证真正写盘的顺序与最终版本一致；
- * - 被取代的调用不会直接返回成功，而是等待最终版本的结果，避免返回/运行早于落盘；
- * - 每个调用都会完成自己的 deferred，形成向最终版本的等待链，避免中间版本永久挂起。
+ * 同一文件还在排队的请求共用一个结果，只有最后一个请求写盘。
+ * 开始写盘时移除队列项，后续请求独立排队，也不会长期保留已保存文件的全文。
  */
 class EditorPersistQueue {
+    private class Request(val result: CompletableDeferred<PersistOutcome>)
 
     private val lock = Any()
     private val writeMutex = Mutex()
-    private val versions = mutableMapOf<String, Long>()
-    private val latest = mutableMapOf<String, CompletableDeferred<PersistOutcome>>()
+    private val pending = mutableMapOf<String, Request>()
 
     suspend fun run(key: String, write: suspend () -> PersistOutcome): PersistOutcome {
-        val (version, own) = synchronized(lock) {
-            val next = (versions[key] ?: 0L) + 1L
-            versions[key] = next
-            val deferred = CompletableDeferred<PersistOutcome>()
-            latest[key] = deferred
-            next to deferred
+        val request = synchronized(lock) {
+            Request(pending[key]?.result ?: CompletableDeferred()).also { pending[key] = it }
         }
-
-        while (true) {
-            val isLatest = synchronized(lock) { versions[key] == version }
-            if (!isLatest) {
-                val pending = synchronized(lock) { latest[key] ?: own }
-                val outcome = pending.await()
-                own.complete(outcome)
-                return outcome
-            }
-
-            var outcome: PersistOutcome? = null
-            writeMutex.withLock {
-                val stillLatest = synchronized(lock) { versions[key] == version }
-                if (stillLatest) {
-                    outcome = try {
-                        write()
-                    } catch (t: Throwable) {
-                        PersistOutcome.Failed(t.message)
-                    }
-                    own.complete(outcome)
+        var writing = false
+        var outcome: PersistOutcome? = null
+        try {
+            outcome = writeMutex.withLock {
+                writing = synchronized(lock) { pending.remove(key, request) }
+                if (!writing) return@withLock null
+                try {
+                    write()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    PersistOutcome.Failed(e.message)
                 }
             }
-            outcome?.let { return it }
-
-            // 等锁期间被更新版本取代：等待新的最终结果，并把结果继续传给依赖自己的调用。
-            val pending = synchronized(lock) { latest[key] ?: own }
-            if (pending !== own) {
-                val waited = pending.await()
-                own.complete(waited)
-                return waited
+            return outcome ?: request.result.await()
+        } finally {
+            // 最新请求在等锁时取消，也要释放前面的等待者；已被取代的请求不能代发结果。
+            if (writing || synchronized(lock) { pending.remove(key, request) }) {
+                request.result.complete(outcome ?: PersistOutcome.Failed())
             }
         }
     }

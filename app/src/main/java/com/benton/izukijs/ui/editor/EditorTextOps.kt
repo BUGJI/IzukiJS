@@ -7,14 +7,14 @@ package com.benton.izukijs.ui.editor
  */
 internal object EditorTextOps {
 
-    /** 从光标所在行的行首到文末，用于「运行到光标」。 */
+    private val lineTerminators = charArrayOf('\n', '\r', '\u2028', '\u2029')
+
+    /** 从光标所在行的行首到文末，按 JavaScript 行终止符定位。 */
     fun codeFromCursor(text: String, cursor: Int): String {
-        val safe = cursor.coerceIn(0, text.length)
-        val lineStart = if (safe <= 0) {
-            0
-        } else {
-            text.lastIndexOf('\n', safe - 1).let { if (it < 0) 0 else it + 1 }
-        }
+        var safe = cursor.coerceIn(0, text.length)
+        // 光标恰在 CR 与 LF 之间时，跳过整个换行，避免执行上一行或带入半个换行。
+        if (safe > 0 && text[safe - 1] == '\r' && text.getOrNull(safe) == '\n') safe++
+        val lineStart = text.lastIndexOfAny(lineTerminators, safe - 1) + 1
         return text.substring(lineStart)
     }
 

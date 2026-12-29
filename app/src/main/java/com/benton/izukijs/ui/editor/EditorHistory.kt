@@ -21,7 +21,7 @@ class EditorHistory(
 
     private val undoStack = ArrayDeque<EditorTextState>()
     private val redoStack = ArrayDeque<EditorTextState>()
-    private var lastEditAt = 0L
+    private var lastEditAt: Long? = null
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
 
@@ -30,7 +30,7 @@ class EditorHistory(
     fun clear() {
         undoStack.clear()
         redoStack.clear()
-        lastEditAt = 0L
+        lastEditAt = null
     }
 
     /**
@@ -40,31 +40,33 @@ class EditorHistory(
      */
     fun record(previous: EditorTextState, force: Boolean) {
         val now = clock()
-        val coalesce = !force && now - lastEditAt < coalesceMs && undoStack.isNotEmpty()
+        val last = lastEditAt
+        val coalesce = !force && last != null && now - last in 0L until coalesceMs && undoStack.isNotEmpty()
         if (!coalesce) {
             undoStack.addLast(previous)
             while (undoStack.size > maxEntries) undoStack.removeFirst()
         }
         redoStack.clear()
-        lastEditAt = now
+        // 补全、替换、恢复版本都应独占一步，紧随其后的输入从新的一步开始。
+        lastEditAt = if (force) null else now
     }
 
     /** 程序化编辑后重置合并窗口，避免紧随其后的输入被并入同一步撤销。 */
     fun resetCoalescing() {
-        lastEditAt = 0L
+        lastEditAt = null
     }
 
     fun undo(current: EditorTextState): EditorTextState? {
         val previous = undoStack.removeLastOrNull() ?: return null
         redoStack.addLast(current)
-        lastEditAt = 0L
+        lastEditAt = null
         return previous
     }
 
     fun redo(current: EditorTextState): EditorTextState? {
         val next = redoStack.removeLastOrNull() ?: return null
         undoStack.addLast(current)
-        lastEditAt = 0L
+        lastEditAt = null
         return next
     }
 
