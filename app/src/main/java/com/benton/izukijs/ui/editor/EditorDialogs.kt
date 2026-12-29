@@ -141,16 +141,31 @@ internal fun EditorHistoryDialog(
     history: EditorHistoryState,
     onDismiss: () -> Unit,
     onRestore: (ScriptVersion) -> Unit,
+    onSwitchHistory: (Boolean) -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.editor_history)) },
+        title = {
+            Text(
+                stringResource(
+                    if (history.showingSharedLegacy) R.string.editor_history_legacy else R.string.editor_history,
+                ),
+            )
+        },
         text = {
             when {
                 history.loading -> Text(stringResource(R.string.editor_history_loading))
                 history.entries.isEmpty() -> Text(stringResource(R.string.editor_history_empty))
                 else -> LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
-                    items(history.entries, key = { it.first.timestamp }) { (version, preview) ->
+                    if (history.showingSharedLegacy) {
+                        item {
+                            Text(
+                                stringResource(R.string.editor_history_legacy_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    items(history.entries, key = { it.first.file.path }) { (version, preview) ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -174,6 +189,18 @@ internal fun EditorHistoryDialog(
                         }
                         HorizontalDivider()
                     }
+                }
+            }
+        },
+        dismissButton = {
+            if (history.hasSharedLegacy || history.showingSharedLegacy) {
+                TextButton(onClick = { onSwitchHistory(!history.showingSharedLegacy) }) {
+                    val label = if (history.showingSharedLegacy) {
+                        R.string.editor_history
+                    } else {
+                        R.string.editor_history_legacy
+                    }
+                    Text(stringResource(label))
                 }
             }
         },

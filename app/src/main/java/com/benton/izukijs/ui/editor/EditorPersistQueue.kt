@@ -1,9 +1,14 @@
 package com.benton.izukijs.ui.editor
 
+import com.benton.izukijs.model.ScriptInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** 仅用于编辑器落盘和归档，不改变项目内脚本的运行 id 或参数归属。 */
+internal fun ScriptInfo.editorDocument(entry: ScriptInfo?): ScriptInfo =
+    if (entry?.isProjectEntry == true && entry.file == file) entry else this
 
 /** 一次保存请求的最终结果；被更新版本取代时返回最终版本的成败。 */
 sealed interface PersistOutcome {
